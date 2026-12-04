@@ -253,6 +253,13 @@ impl Output {
     }
   }
 
+  pub fn print_content(&self, text: &str) -> Result<()> {
+    if !self.stdout_tty {
+      return write_stdout(text);
+    }
+    write_stdout(&clean(&text.replace("\r\n", "\n")))
+  }
+
   pub fn print_line(&self, text: &str) {
     anstream::println!("{}", clean(text));
   }

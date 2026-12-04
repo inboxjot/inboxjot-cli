@@ -93,7 +93,7 @@ async fn sends_every_event_when_none_are_given() {
 
   assert!(output.status.success());
   let body: serde_json::Value = harness.requests().await[0].body_json().unwrap();
-  assert_eq!(body["events"].as_array().unwrap().len(), 13);
+  assert_eq!(body["events"].as_array().unwrap().len(), 15);
 }
 
 #[tokio::test(flavor = "multi_thread")]

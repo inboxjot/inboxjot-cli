@@ -7,7 +7,7 @@
   <a href="./LICENSE"><img src="https://inboxjot.com/badges/license.svg?v=2" alt="License" height="24" /></a>
 </p>
 
-Send email, verify domains, and manage contacts, templates, campaigns and webhooks from your terminal, your CI and your agents. One binary, installed as `inboxjot` with the short alias `ij`.
+Send and receive email, verify domains, and manage contacts, templates, campaigns and webhooks from your terminal, your CI and your agents. One binary, installed as `inboxjot` with the short alias `ij`.
 
 ### Quick Start
 
@@ -34,6 +34,7 @@ inboxjot send --from hi@acme.com --to delivered@inboxjot.dev --subject "It works
 | `init` | Add a sending key to this project's `.env.local` |
 | `send`, `emails` | Send, list, inspect and tail emails |
 | `domains` | Add, verify and inspect domains |
+| `inboxes`, `messages` | Receive email, then read, tag, note, release and reply to it |
 | `contacts`, `segments`, `brands`, `topics`, `events` | Manage your audience and track events |
 | `templates`, `campaigns`, `automations` | Manage content and sending |
 | `webhooks`, `listen`, `trigger` | Manage webhooks and forward live events to localhost |
@@ -52,6 +53,17 @@ Email to `delivered@`, `bounced@` or `complained@inboxjot.dev` is never sent. In
 inboxjot listen --forward-to localhost:3000/webhooks
 inboxjot trigger email.bounced
 ```
+
+### Receive Email
+
+```sh
+inboxjot inboxes create --address support --api
+inboxjot inboxes test support
+inboxjot listen --events email.received
+inboxjot messages list --inbox support
+```
+
+`--address` takes a full address on a receiving domain, or only the part before the @ for the workspace's shared address.
 
 ### Scripts and Agents
 

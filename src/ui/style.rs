@@ -22,10 +22,13 @@ pub fn get_event_style(event_type: &str) -> Style {
     "sent" => AnsiColor::Blue,
     "soft_bounced" => AnsiColor::Yellow,
     "unsubscribed" => return SECONDARY,
-    "delivered" | "subscribed" | "verified" | "active" | "enabled" => AnsiColor::Green,
+    "delivered" | "subscribed" | "verified" | "active" | "enabled" | "received"
+    | "receiving" => AnsiColor::Green,
     "opened" | "clicked" => AnsiColor::Magenta,
     "bounced" | "bounce" | "failed" | "rejected" => AnsiColor::Red,
-    "complained" | "complaint" | "delivery_delayed" | "pending" => AnsiColor::Yellow,
+    "complained" | "complaint" | "delivery_delayed" | "pending" | "held" | "retrying" => {
+      AnsiColor::Yellow
+    }
     _ if event_type.starts_with("contact.") => AnsiColor::Cyan,
     _ => return DIM,
   };
