@@ -1,4 +1,4 @@
-mod attachments;
+pub mod attachments;
 mod batch;
 mod list;
 mod tail;
@@ -454,7 +454,7 @@ fn read_input(input: &str) -> Result<String> {
   std::fs::read_to_string(input).map_err(|error| get_read_error(Path::new(input), &error))
 }
 
-fn read_optional_text(path: Option<&Path>) -> Result<Option<String>> {
+pub fn read_optional_text(path: Option<&Path>) -> Result<Option<String>> {
   path
     .map(|path| {
       std::fs::read_to_string(path).map_err(|error| get_read_error(path, &error))

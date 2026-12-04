@@ -13,9 +13,11 @@ pub mod emails;
 pub mod events;
 pub mod help;
 pub mod images;
+pub mod inboxes;
 pub mod init;
 pub mod listen;
 pub mod logs;
+pub mod messages;
 pub mod open;
 pub mod segments;
 pub mod stats;
@@ -46,6 +48,8 @@ pub async fn run(command: Command, context: &Context) -> Result<()> {
     Command::Templates(command) => templates::run(command, context).await,
     Command::Campaigns(command) => campaigns::run(command, context).await,
     Command::Images(command) => images::run(command, context).await,
+    Command::Inboxes(command) => inboxes::run(command, context).await,
+    Command::Messages(command) => messages::run(command, context).await,
     Command::Webhooks(command) => webhooks::run(command, context).await,
     Command::Listen(args) => listen::run(args, context).await,
     Command::Trigger(args) => trigger::run(args, context).await,

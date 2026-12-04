@@ -176,8 +176,12 @@ fn render_event(
     let result = delivery
       .map(|delivery| format!("  {}", delivery.describe()))
       .unwrap_or_default();
+    let summary = event
+      .get_summary()
+      .map(|summary| format!("  {summary}"))
+      .unwrap_or_default();
     return vec![Line::from(Span::raw(format!(
-      "{}  {:<22}  {}{result}",
+      "{}  {:<22}  {}{result}{summary}",
       event.format_clock(),
       clean(event.get_type()),
       clean(event.get_subject_id())
@@ -193,6 +197,9 @@ fn render_event(
     Span::raw(format!("{kind:<width$}")),
     Span::styled(format!("{}  ", event.get_subject_id()), SECONDARY),
   ]);
+  if let Some(summary) = event.get_summary() {
+    line.spans.push(Span::raw(format!("{summary}  ")));
+  }
   let mut lines = Vec::new();
   if let Some(delivery) = delivery {
     line.spans.extend(delivery.spans());

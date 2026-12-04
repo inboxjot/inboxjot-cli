@@ -4,7 +4,10 @@ use std::time::{Duration, Instant};
 use indicatif::{ProgressBar, ProgressStyle};
 
 use inboxjot::ErrorName;
-use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, RETRY_AFTER, USER_AGENT};
+use reqwest::header::{
+  AUTHORIZATION, CONTENT_TYPE, HeaderMap, LOCATION, RETRY_AFTER, USER_AGENT,
+};
+use reqwest::redirect::Policy;
 use reqwest::{Method, StatusCode, Url};
 use serde::Serialize;
 use serde_json::Value;
@@ -206,8 +209,47 @@ impl Api {
     Err(read_api_error(response.status, &response.body))
   }
 
+  pub async fn get_download_link(&self, segments: &[&str]) -> Result<Url> {
+    let http = reqwest::Client::builder()
+      .timeout(TIMEOUT)
+      .tls_certs_merge(get_fallback_roots())
+      .redirect(Policy::none())
+      .build()?;
+    let url = self.build_url(segments)?;
+    let response = self
+      .execute(&http, Method::GET, url, &[], &HeaderMap::new(), None)
+      .await?;
+
+    if !response.status.is_redirection() {
+      if response.status.is_success() {
+        return Err(get_missing_link_error());
+      }
+      return Err(read_api_error(response.status, &response.body));
+    }
+
+    response
+      .headers
+      .get(LOCATION)
+      .and_then(|value| value.to_str().ok())
+      .and_then(|location| Url::parse(location).ok())
+      .filter(|url| matches!(url.scheme(), "https" | "http"))
+      .ok_or_else(get_missing_link_error)
+  }
+
   pub async fn send_raw(
     &self,
+    method: Method,
+    url: Url,
+    query: &[(String, String)],
+    headers: &HeaderMap,
+    body: Option<Vec<u8>>,
+  ) -> Result<RawResponse> {
+    self.execute(&self.http, method, url, query, headers, body).await
+  }
+
+  async fn execute(
+    &self,
+    http: &reqwest::Client,
     method: Method,
     url: Url,
     query: &[(String, String)],
@@ -222,8 +264,7 @@ impl Api {
     let mut attempt = 0;
 
     loop {
-      let mut request = self
-        .http
+      let mut request = http
         .request(method.clone(), url.clone())
         .query(query)
         .header(AUTHORIZATION, format!("Bearer {}", self.api_key))
@@ -368,6 +409,10 @@ impl Api {
       .unwrap_or("-");
     anstream::eprintln!("{method} {url} {} {elapsed}ms {request_id}", status.as_u16());
   }
+}
+
+fn get_missing_link_error() -> Error {
+  Error::failed("missing_download_link", "The API answered without a download link.")
 }
 
 pub fn read_api_error(status: StatusCode, body: &[u8]) -> Error {

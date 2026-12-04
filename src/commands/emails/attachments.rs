@@ -104,19 +104,19 @@ async fn download(args: &DownloadArgs, context: &Context) -> Result<()> {
   Ok(())
 }
 
-async fn download_file(url: &str) -> Result<Vec<u8>> {
-  let response = reqwest::get(url).await?;
+pub async fn download_file(url: &str) -> Result<Vec<u8>> {
+  let response = reqwest::get(url).await.map_err(reqwest::Error::without_url)?;
   let status = response.status();
   if !status.is_success() {
-    let message =
-      format!("The attachment download failed with status {}.", status.as_u16());
+    let message = format!("The download failed with status {}.", status.as_u16());
     return Err(Error::failed("download_failed", message));
   }
 
-  Ok(response.bytes().await?.to_vec())
+  let bytes = response.bytes().await.map_err(reqwest::Error::without_url)?;
+  Ok(bytes.to_vec())
 }
 
-fn get_safe_filename(filename: &str, attachment: &Value) -> String {
+pub fn get_safe_filename(filename: &str, attachment: &Value) -> String {
   let get_last_part = |name: &str| {
     Path::new(name)
       .file_name()
@@ -130,7 +130,7 @@ fn get_safe_filename(filename: &str, attachment: &Value) -> String {
   if name.starts_with('.') { format!("_{name}") } else { name }
 }
 
-fn create_unique_file(folder: &Path, name: &str) -> Result<(PathBuf, File)> {
+pub fn create_unique_file(folder: &Path, name: &str) -> Result<(PathBuf, File)> {
   let path = Path::new(name);
   let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or(name);
   let extension = path.extension().and_then(|extension| extension.to_str());

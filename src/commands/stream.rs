@@ -22,7 +22,7 @@ use crate::context::Context;
 use crate::error::{Error, Kind, Result};
 use crate::output::get_path;
 
-pub const EVENT_TYPES: [EventType; 13] = [
+pub const EVENT_TYPES: [EventType; 15] = [
   EventType(WebhookEventType::EmailSent),
   EventType(WebhookEventType::EmailDelivered),
   EventType(WebhookEventType::EmailOpened),
@@ -33,6 +33,8 @@ pub const EVENT_TYPES: [EventType; 13] = [
   EventType(WebhookEventType::EmailRejected),
   EventType(WebhookEventType::EmailFailed),
   EventType(WebhookEventType::EmailUnsubscribed),
+  EventType(WebhookEventType::EmailReceived),
+  EventType(WebhookEventType::EmailHeld),
   EventType(WebhookEventType::ContactCreated),
   EventType(WebhookEventType::ContactUpdated),
   EventType(WebhookEventType::ContactDeleted),
@@ -51,12 +53,17 @@ pub struct EventType(pub WebhookEventType);
 
 impl EventType {
   pub fn is_email(self) -> bool {
-    !matches!(
-      self.0,
-      WebhookEventType::ContactCreated
-        | WebhookEventType::ContactUpdated
-        | WebhookEventType::ContactDeleted
-    )
+    !self.is_inbound()
+      && !matches!(
+        self.0,
+        WebhookEventType::ContactCreated
+          | WebhookEventType::ContactUpdated
+          | WebhookEventType::ContactDeleted
+      )
+  }
+
+  pub fn is_inbound(self) -> bool {
+    matches!(self.0, WebhookEventType::EmailReceived | WebhookEventType::EmailHeld)
   }
 }
 
@@ -95,8 +102,20 @@ impl Event {
   }
 
   pub fn get_subject_id(&self) -> &str {
-    let email_id = self.get_text("data.email_id");
-    if email_id.is_empty() { self.get_text("data.contact_id") } else { email_id }
+    ["data.email_id", "data.message_id", "data.contact_id"]
+      .into_iter()
+      .map(|path| self.get_text(path))
+      .find(|id| !id.is_empty())
+      .unwrap_or_default()
+  }
+
+  pub fn get_summary(&self) -> Option<String> {
+    if !self.get_kind().is_inbound() {
+      return None;
+    }
+    let subject = self.get_text("data.subject");
+    let subject = if subject.is_empty() { "(no subject)" } else { subject };
+    Some(format!("{}  {subject}", self.get_text("data.from")))
   }
 
   pub fn format_clock(&self) -> String {
@@ -278,5 +297,25 @@ mod tests {
     assert!(!contact.get_kind().is_email());
     assert_eq!(email.get_subject_id(), "eml_1");
     assert_eq!(contact.get_subject_id(), "con_1");
+    assert_eq!(email.get_summary(), None);
+  }
+
+  #[test]
+  fn reads_a_received_message() {
+    let received = Event {
+      body: String::new(),
+      payload: json!({
+        "type": "email.received",
+        "data": { "message_id": "msg_1", "from": "Riti <riti@example.com>", "subject": "" }
+      }),
+    };
+
+    assert!(received.get_kind().is_inbound());
+    assert!(!received.get_kind().is_email());
+    assert_eq!(received.get_subject_id(), "msg_1");
+    assert_eq!(
+      received.get_summary().as_deref(),
+      Some("Riti <riti@example.com>  (no subject)")
+    );
   }
 }
