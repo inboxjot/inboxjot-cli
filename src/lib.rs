@@ -10,6 +10,7 @@ mod commands;
 mod context;
 mod credentials;
 mod error;
+mod install;
 mod jq;
 mod keychain;
 mod login_page;
@@ -17,6 +18,7 @@ mod oauth;
 mod output;
 mod time;
 mod ui;
+mod update;
 
 use std::process::ExitCode;
 
@@ -43,9 +45,14 @@ pub async fn run() -> ExitCode {
     return print_home(&context);
   };
   context.output.begin();
+  let update_check = update::start_check(&command, &context.output);
   let result = commands::run(command, &context).await;
   ui::style::show_cursor();
-  report(result, &context)
+  let code = report(result, &context);
+  if let Some(update_check) = update_check {
+    update_check.print_notice();
+  }
+  code
 }
 
 fn print_parse_error(error: &clap::Error, argv: Vec<String>) -> ExitCode {

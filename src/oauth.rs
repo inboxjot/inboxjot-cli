@@ -12,9 +12,11 @@ use oauth2::basic::{
   BasicTokenType,
 };
 use oauth2::{
-  AuthUrl, AuthorizationCode, Client, ClientId, CsrfToken, EndpointNotSet,
-  ExtraTokenFields, PkceCodeChallenge, RedirectUrl, RefreshToken, RequestTokenError,
-  Scope, StandardRevocableToken, StandardTokenResponse, TokenResponse, TokenUrl,
+  AuthUrl, AuthorizationCode, Client, ClientId, CsrfToken, DeviceAuthorizationUrl,
+  DeviceCodeErrorResponse, DeviceCodeErrorResponseType, EndpointNotSet,
+  ErrorResponseType, ExtraTokenFields, PkceCodeChallenge, RedirectUrl, RefreshToken,
+  RequestTokenError, Scope, StandardDeviceAuthorizationResponse, StandardErrorResponse,
+  StandardRevocableToken, StandardTokenResponse, TokenResponse, TokenUrl,
 };
 use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
@@ -47,6 +49,8 @@ pub struct Discovery {
   pub authorization_endpoint: String,
   pub token_endpoint: String,
   pub revocation_endpoint: String,
+  #[serde(default)]
+  pub device_authorization_endpoint: Option<String>,
   #[serde(default)]
   pub scopes_supported: Vec<String>,
 }
@@ -119,7 +123,7 @@ pub async fn authorize(
   discovery: &Discovery,
   api_url: &str,
   login_code: &str,
-  open_url: impl FnOnce(&str),
+  open_url: impl FnOnce(&str) -> bool,
 ) -> Result<Grant> {
   let listener = TcpListener::bind("127.0.0.1:0").await?;
   let redirect = format!("http://127.0.0.1:{}/callback", listener.local_addr()?.port());
@@ -140,7 +144,9 @@ pub async fn authorize(
     .set_pkce_challenge(challenge)
     .url();
 
-  open_url(url.as_str());
+  if !open_url(url.as_str()) {
+    return Err(Error::failed("browser_unavailable", "Could not open a browser."));
+  }
   let callback = wait_for_callback(listener, state.secret().clone()).await?;
   let result: Result<Grant> = async {
     let code = read_login_code(&callback.params, &state)?;
@@ -174,6 +180,67 @@ pub async fn authorize(
   callback.respond(render_login_page(&outcome)).await;
 
   result
+}
+
+pub async fn authorize_device(
+  http: &reqwest::Client,
+  discovery: &Discovery,
+  api_url: &str,
+  show_code: impl FnOnce(&str, &str),
+) -> Result<Grant> {
+  let endpoint = discovery.device_authorization_endpoint.clone().ok_or_else(|| {
+    Error::failed(
+      "device_login_unsupported",
+      "This server does not offer the device login.",
+    )
+  })?;
+  let client = CliClient::new(ClientId::new(CLIENT_ID.to_owned()))
+    .set_device_authorization_url(parse_url(DeviceAuthorizationUrl::new(endpoint))?)
+    .set_token_uri(parse_url(TokenUrl::new(discovery.token_endpoint.clone()))?);
+
+  let send = |request| send_oauth_request(http, request);
+  let resource = api_url.trim_end_matches('/');
+  let scopes = discovery.scopes_supported.iter().cloned().map(Scope::new);
+  let details: StandardDeviceAuthorizationResponse = client
+    .exchange_device_code()
+    .add_scopes(scopes)
+    .add_extra_param("resource", resource)
+    .add_extra_param("device_name", get_device_name())
+    .request_async(&send)
+    .await
+    .map_err(get_token_error)?;
+
+  let link = details
+    .verification_uri_complete()
+    .map_or_else(|| details.verification_uri().to_string(), |uri| uri.secret().clone());
+  show_code(details.user_code().secret(), &link);
+
+  let response = client
+    .exchange_device_access_token(&details)
+    .add_extra_param("resource", resource)
+    .request_async(&send, tokio::time::sleep, None)
+    .await
+    .map_err(get_device_token_error)?;
+
+  Ok(to_grant(CLIENT_ID, &discovery.scopes_supported, &response))
+}
+
+fn get_device_token_error<E: std::error::Error + 'static>(
+  error: RequestTokenError<E, DeviceCodeErrorResponse>,
+) -> Error {
+  match &error {
+    RequestTokenError::ServerResponse(response) => match response.error() {
+      DeviceCodeErrorResponseType::AccessDenied => {
+        Error::auth("login_denied", "The login was denied in the browser.")
+      }
+      DeviceCodeErrorResponseType::ExpiredToken => {
+        Error::failed("timeout", "The code expired before the login was approved.")
+          .with_next("inboxjot login --device-code", "Start the login again")
+      }
+      _ => get_token_error(error),
+    },
+    _ => get_token_error(error),
+  }
 }
 
 fn read_login_code(
@@ -367,9 +434,11 @@ fn to_grant(
   }
 }
 
-fn get_token_error<E: std::error::Error + 'static>(
-  error: RequestTokenError<E, BasicErrorResponse>,
-) -> Error {
+fn get_token_error<E, T>(error: RequestTokenError<E, StandardErrorResponse<T>>) -> Error
+where
+  E: std::error::Error + 'static,
+  T: ErrorResponseType + std::fmt::Display,
+{
   match error {
     RequestTokenError::ServerResponse(response) => {
       let description = response.error_description().cloned();
@@ -432,8 +501,113 @@ mod tests {
   use oauth2::CsrfToken;
 
   use super::{
-    CLIENT_ID, Discovery, authorize, build_http, get_device_name, read_login_code,
+    CLIENT_ID, Discovery, authorize, authorize_device, build_http, get_device_name,
+    read_login_code,
   };
+
+  fn build_discovery(uri: &str) -> Discovery {
+    Discovery {
+      authorization_endpoint: format!("{uri}/oauth/authorize"),
+      token_endpoint: format!("{uri}/v1/oauth/token"),
+      revocation_endpoint: format!("{uri}/v1/oauth/revoke"),
+      device_authorization_endpoint: Some(format!("{uri}/v1/oauth/device_authorization")),
+      scopes_supported: vec!["domains:read".to_owned()],
+    }
+  }
+
+  async fn mount_device_authorization(server: &MockServer) {
+    Mock::given(method("POST"))
+      .and(path("/v1/oauth/device_authorization"))
+      .and(body_string_contains("client_id=inboxjot-cli"))
+      .and(body_string_contains("device_name="))
+      .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+        "device_code": "dc_1",
+        "user_code": "WDJB-MJHT",
+        "verification_uri": "https://app.example.com/device",
+        "verification_uri_complete": "https://app.example.com/device?user_code=WDJB-MJHT",
+        "expires_in": 600,
+        "interval": 0
+      })))
+      .expect(1)
+      .mount(server)
+      .await;
+  }
+
+  async fn mount_token_error(server: &MockServer, error: &str, times: u64) {
+    Mock::given(method("POST"))
+      .and(path("/v1/oauth/token"))
+      .respond_with(ResponseTemplate::new(400).set_body_json(json!({ "error": error })))
+      .up_to_n_times(times)
+      .expect(times)
+      .mount(server)
+      .await;
+  }
+
+  #[tokio::test]
+  async fn polls_until_the_device_login_is_approved() {
+    let server = MockServer::start().await;
+    let uri = server.uri();
+    mount_device_authorization(&server).await;
+    mount_token_error(&server, "authorization_pending", 1).await;
+    Mock::given(method("POST"))
+      .and(path("/v1/oauth/token"))
+      .and(body_string_contains("device_code=dc_1"))
+      .and(body_string_contains("device_code&"))
+      .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+        "access_token": "at_1", "token_type": "bearer", "expires_in": 3600,
+        "refresh_token": "rt_1", "scope": "domains:read", "workspace_slug": "acme"
+      })))
+      .expect(1)
+      .mount(&server)
+      .await;
+    let mut shown = (String::new(), String::new());
+
+    let grant = authorize_device(
+      &build_http().unwrap(),
+      &build_discovery(&uri),
+      &uri,
+      |code, link| {
+        shown = (code.to_owned(), link.to_owned());
+      },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(shown.0, "WDJB-MJHT");
+    assert_eq!(shown.1, "https://app.example.com/device?user_code=WDJB-MJHT");
+    assert_eq!(grant.tokens.client_id, CLIENT_ID);
+    assert_eq!(grant.workspace_slug.as_deref(), Some("acme"));
+  }
+
+  #[tokio::test]
+  async fn stops_when_the_device_login_is_denied() {
+    let server = MockServer::start().await;
+    let uri = server.uri();
+    mount_device_authorization(&server).await;
+    mount_token_error(&server, "access_denied", 1).await;
+
+    let error =
+      authorize_device(&build_http().unwrap(), &build_discovery(&uri), &uri, |_, _| {})
+        .await
+        .expect_err("the login fails");
+
+    assert_eq!(error.name, "login_denied");
+  }
+
+  #[tokio::test]
+  async fn says_when_the_device_code_expires() {
+    let server = MockServer::start().await;
+    let uri = server.uri();
+    mount_device_authorization(&server).await;
+    mount_token_error(&server, "expired_token", 1).await;
+
+    let error =
+      authorize_device(&build_http().unwrap(), &build_discovery(&uri), &uri, |_, _| {})
+        .await
+        .expect_err("the login fails");
+
+    assert_eq!(error.name, "timeout");
+  }
 
   #[test]
   fn ignores_an_error_without_the_login_state() {
@@ -466,6 +640,7 @@ mod tests {
       authorization_endpoint: format!("{uri}/oauth/authorize"),
       token_endpoint: format!("{uri}/v1/oauth/token"),
       revocation_endpoint: format!("{uri}/v1/oauth/revoke"),
+      device_authorization_endpoint: None,
       scopes_supported: vec!["domains:read".to_owned(), "domains:write".to_owned()],
     };
     let mut params = HashMap::new();
@@ -475,6 +650,7 @@ mod tests {
       let callback =
         format!("{}?code=c_1&state={}", params["redirect_uri"], params["state"]);
       tokio::spawn(reqwest::get(callback));
+      true
     })
     .await
     .unwrap();

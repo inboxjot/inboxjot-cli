@@ -32,6 +32,7 @@ impl Harness {
       "CI",
       "INBOXJOT_PROFILE",
       "INBOXJOT_DASHBOARD_URL",
+      "INBOXJOT_MANAGED_BY_NPM",
     ] {
       command.env_remove(name);
     }
