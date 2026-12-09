@@ -49,7 +49,7 @@ pub struct StatsArgs {
 
 #[derive(Clone, Debug)]
 pub struct Period {
-  start: jiff::civil::Date,
+  pub start: jiff::civil::Date,
   label: String,
 }
 
@@ -220,7 +220,7 @@ fn to_label(key: &str) -> String {
     .unwrap_or_default()
 }
 
-fn parse_period(text: &str) -> std::result::Result<Period, String> {
+pub fn parse_period(text: &str) -> std::result::Result<Period, String> {
   if let Ok(start) = text.trim().parse::<jiff::civil::Date>() {
     return Ok(Period {
       start,

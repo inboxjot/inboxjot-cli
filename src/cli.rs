@@ -4,8 +4,8 @@ use clap::{Args, Parser, Subcommand};
 use crate::api::Page;
 use crate::commands::{
   agent, api, api_keys, auth, automations, brands, campaigns, completion, contacts,
-  domains, emails, events, help, images, init, listen, logs, open, segments, stats,
-  suppressions, templates, topics, trigger, webhooks,
+  domains, emails, events, help, images, inboxes, init, listen, logs, messages, open,
+  segments, stats, suppressions, templates, topics, trigger, webhooks,
 };
 
 const STYLES: Styles = Styles::styled()
@@ -130,6 +130,10 @@ pub enum Command {
   Domains(domains::DomainsCommand),
   #[command(subcommand, about = "Record contact events for automations")]
   Events(events::EventsCommand),
+  #[command(subcommand, about = "Create addresses that receive mail")]
+  Inboxes(inboxes::InboxesCommand),
+  #[command(subcommand, about = "Read, tag and reply to received mail")]
+  Messages(messages::MessagesCommand),
 
   #[command(subcommand, about = "Manage contacts")]
   Contacts(contacts::ContactsCommand),
@@ -192,6 +196,7 @@ pub enum Command {
       "inboxjot listen",
       "inboxjot listen --forward-to localhost:3000/webhooks",
       "inboxjot listen --events email.bounced,email.complained",
+      "inboxjot listen --events email.received",
     ),
   )]
   Listen(listen::ListenArgs),

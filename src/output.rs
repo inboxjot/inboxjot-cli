@@ -253,6 +253,13 @@ impl Output {
     }
   }
 
+  pub fn print_content(&self, text: &str) -> Result<()> {
+    if !self.stdout_tty {
+      return write_stdout(text);
+    }
+    write_stdout(&clean(&text.replace("\r\n", "\n")))
+  }
+
   pub fn print_line(&self, text: &str) {
     anstream::println!("{}", clean(text));
   }
@@ -820,6 +827,17 @@ fn lowercase_first(text: &str) -> String {
 
 pub fn get_path<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
   path.split('.').try_fold(value, |value, key| value.get(key))
+}
+
+pub fn get_text<'a>(value: &'a Value, path: &str) -> &'a str {
+  get_path(value, path).and_then(Value::as_str).unwrap_or_default()
+}
+
+pub fn join_strings(value: Option<&Value>) -> String {
+  value
+    .and_then(Value::as_array)
+    .map(|items| items.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
+    .unwrap_or_default()
 }
 
 pub fn format_value(
