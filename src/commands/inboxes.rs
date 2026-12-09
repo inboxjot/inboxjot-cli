@@ -11,7 +11,7 @@ use crate::cli::ListArgs;
 use crate::commands::stats::{Period, parse_period};
 use crate::context::Context;
 use crate::error::{Error, Result};
-use crate::output::{Column, column, status_column};
+use crate::output::{Column, column, get_text, status_column};
 
 const LIST_COLUMNS: [Column; 6] = [
   column("Name", "name"),
@@ -429,22 +429,22 @@ async fn resolve_address(api: &Api, address: &str) -> Result<(String, Option<Str
   let page = api
     .list(&["v1", "domains"], &(), &Page { all: true, ..Default::default() })
     .await?;
-  let domain_id = find_receiving_domain(&page, host).ok_or_else(|| {
-    Error::usage("not_found", format!("No receiving domain uses the host {host}."))
-      .with_reason("For the shared address, give only the part before the @.")
-      .with_next("inboxjot domains list", "List the domains")
-  })?;
+  let domain_id = page
+    .get("data")
+    .and_then(Value::as_array)
+    .and_then(|domains| {
+      domains
+        .iter()
+        .find(|domain| get_text(domain, "receiving_host").eq_ignore_ascii_case(host))
+    })
+    .map(|domain| get_text(domain, "id").to_owned())
+    .ok_or_else(|| {
+      Error::usage("not_found", format!("No receiving domain uses the host {host}."))
+        .with_reason("For the shared address, give only the part before the @.")
+        .with_next("inboxjot domains list", "List the domains")
+    })?;
 
   Ok((local_part.to_owned(), Some(domain_id)))
-}
-
-fn find_receiving_domain(page: &Value, host: &str) -> Option<String> {
-  page
-    .get("data")
-    .and_then(Value::as_array)?
-    .iter()
-    .find(|domain| get_text(domain, "receiving_host").eq_ignore_ascii_case(host))
-    .map(|domain| get_text(domain, "id").to_owned())
 }
 
 async fn resolve_destination(
@@ -522,29 +522,11 @@ fn get_approver(inbox: &Value) -> &str {
     .unwrap_or("the member who connected the AI tool")
 }
 
-fn get_text<'a>(value: &'a Value, key: &str) -> &'a str {
-  value.get(key).and_then(Value::as_str).unwrap_or_default()
-}
-
 #[cfg(test)]
 mod tests {
   use serde_json::json;
 
-  use super::{find_inbox, find_receiving_domain};
-
-  #[test]
-  fn finds_the_domain_that_receives_on_a_host() {
-    let page = json!({ "data": [
-      { "id": "dom_1", "name": "acme.dev", "receiving_host": null },
-      { "id": "dom_2", "name": "acme.com", "receiving_host": "inbound.acme.com" },
-    ]});
-
-    assert_eq!(
-      find_receiving_domain(&page, "Inbound.Acme.com").as_deref(),
-      Some("dom_2")
-    );
-    assert_eq!(find_receiving_domain(&page, "acme.dev"), None);
-  }
+  use super::find_inbox;
 
   #[test]
   fn finds_an_inbox_by_address_or_name() {

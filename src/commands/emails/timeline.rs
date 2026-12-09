@@ -4,7 +4,7 @@ use jiff::tz::TimeZone;
 use serde_json::Value;
 
 use crate::context::Context;
-use crate::output::get_path;
+use crate::output::{get_path, get_text, join_strings};
 use crate::ui::mark::Mark;
 use crate::ui::style::{DIM, SECONDARY, TITLE, get_event_style};
 use crate::ui::text::{Line, Span};
@@ -203,10 +203,6 @@ fn get_addresses(email: &Value) -> Vec<(&'static str, String)> {
   fields
 }
 
-fn get_text<'a>(email: &'a Value, path: &str) -> &'a str {
-  get_path(email, path).and_then(Value::as_str).unwrap_or_default()
-}
-
 fn get_subject(email: &Value) -> String {
   let subject = get_text(email, "subject");
   if subject.is_empty() { "(no subject)".to_owned() } else { subject.to_owned() }
@@ -276,13 +272,6 @@ fn format_source(source: &str) -> &str {
     "automation" => "Automation",
     _ => "",
   }
-}
-
-fn join_strings(value: Option<&Value>) -> String {
-  value
-    .and_then(Value::as_array)
-    .map(|items| items.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
-    .unwrap_or_default()
 }
 
 fn format_tags(value: Option<&Value>) -> String {

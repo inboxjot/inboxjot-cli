@@ -16,7 +16,10 @@ use crate::commands::emails::read_optional_text;
 use crate::commands::inboxes::resolve_inbox_id;
 use crate::context::Context;
 use crate::error::{Error, Result};
-use crate::output::{Column, column, format_size, format_time, get_path, status_column};
+use crate::output::{
+  Column, column, format_size, format_time, get_path, get_text, join_strings,
+  status_column,
+};
 use crate::ui::mark::Mark;
 use crate::ui::style::{DANGER, DIM, SECONDARY, TITLE, get_event_style};
 use crate::ui::text::{Line, Span};
@@ -307,14 +310,12 @@ async fn inspect(args: &InspectArgs, context: &Context) -> Result<()> {
     anstream::println!("{line}");
   }
   let id = &args.id;
-  let mut steps = vec![("the thread", format!("inboxjot messages timeline {id}"))];
+  let timeline = format!("inboxjot messages timeline {id}");
+  let html = format!("inboxjot messages inspect {id} --html");
+  let mut steps = vec![("the thread", timeline.as_str())];
   if !get_text(&message, "html").is_empty() {
-    steps.push(("the HTML body", format!("inboxjot messages inspect {id} --html")));
+    steps.push(("the HTML body", html.as_str()));
   }
-  let steps: Vec<(&str, &str)> = steps
-    .iter()
-    .map(|(what, command)| (*what, command.as_str()))
-    .collect();
   context.output.print_next(&steps);
   Ok(())
 }
@@ -392,9 +393,7 @@ async fn reply(args: ReplyArgs, context: &Context) -> Result<()> {
 
   let api = context.api().await?.loading("Loading the message…");
   let message = api.get(&["v1", "messages", &args.id], &()).await?;
-  let sender = get_path(&message, "from.email")
-    .and_then(Value::as_str)
-    .unwrap_or_default();
+  let sender = get_text(&message, "from.email");
   let question = if args.reply_all {
     format!("Send this reply to {sender} and everyone in To and Cc?")
   } else {
@@ -571,12 +570,12 @@ fn get_fields(message: &Value) -> Vec<(&'static str, String)> {
   let received = get_text(message, "received_at");
   let candidates = [
     ("from", sender),
-    ("to", join_strings(message, "to")),
-    ("cc", join_strings(message, "cc")),
-    ("reply-to", join_strings(message, "reply_to")),
+    ("to", join_strings(get_path(message, "to"))),
+    ("cc", join_strings(get_path(message, "cc"))),
+    ("reply-to", join_strings(get_path(message, "reply_to"))),
     ("inbox", get_text(message, "inbox_name").to_owned()),
     ("received", format_time(received, true, true).unwrap_or_default()),
-    ("tags", join_strings(message, "tags")),
+    ("tags", join_strings(get_path(message, "tags"))),
     ("auth", format_verdicts(message)),
     ("spam", get_text(message, "spam").replace('_', " ")),
     ("virus", get_text(message, "virus").replace('_', " ")),
@@ -627,22 +626,11 @@ fn render_files(message: &Value) -> Vec<Line<'static>> {
     .collect()
 }
 
-fn join_strings(value: &Value, path: &str) -> String {
-  get_path(value, path)
-    .and_then(Value::as_array)
-    .map(|items| items.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
-    .unwrap_or_default()
-}
-
-fn get_text<'a>(value: &'a Value, path: &str) -> &'a str {
-  get_path(value, path).and_then(Value::as_str).unwrap_or_default()
-}
-
 #[cfg(test)]
 mod tests {
   use serde_json::json;
 
-  use super::{create_output_file, render_message};
+  use super::render_message;
 
   fn plain(message: &serde_json::Value) -> Vec<String> {
     render_message(message)
@@ -687,19 +675,5 @@ mod tests {
       .collect();
 
     assert!(!rendered.contains('\u{1b}') && !rendered.contains('\u{7}'));
-  }
-
-  #[test]
-  fn never_replaces_an_existing_file() {
-    let folder = tempfile::tempdir().unwrap();
-    let path = folder.path().join("message.eml");
-    std::fs::write(&path, "ORIGINAL").unwrap();
-
-    let error = create_output_file(Some(&path), "msg_1.eml").unwrap_err();
-    assert_eq!(error.name, "file_exists");
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), "ORIGINAL");
-
-    let (saved, _) = create_output_file(Some(folder.path()), "msg_1.eml").unwrap();
-    assert_eq!(saved, folder.path().join("msg_1.eml"));
   }
 }

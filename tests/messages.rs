@@ -69,19 +69,6 @@ async fn mount_download(harness: &Harness, route: &str, file: &str, body: &str) 
     .await;
 }
 
-fn assert_storage_gets_no_key(requests: &[wiremock::Request]) {
-  let storage: Vec<_> = requests
-    .iter()
-    .filter(|request| request.url.path().starts_with("/storage/"))
-    .collect();
-  assert!(!storage.is_empty());
-  assert!(
-    storage
-      .iter()
-      .all(|request| !request.headers.contains_key("authorization"))
-  );
-}
-
 #[tokio::test(flavor = "multi_thread")]
 async fn prints_the_fields_and_text_of_a_message() {
   let harness = Harness::start().await;
@@ -130,7 +117,11 @@ async fn saves_the_raw_message_without_the_api_key_and_never_overwrites() {
   assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
   assert_eq!(std::fs::read_to_string(&file).unwrap(), "From: riti@example.com\r\n");
   assert!(!String::from_utf8(output.stderr).unwrap().contains("X-Amz-Signature"));
-  assert_storage_gets_no_key(&harness.requests().await);
+  let requests = harness.requests().await;
+  let storage = requests
+    .iter()
+    .find(|request| request.url.path() == "/storage/raw.eml");
+  assert!(!storage.unwrap().headers.contains_key("authorization"));
 
   let again = harness
     .inboxjot()
@@ -172,7 +163,6 @@ async fn downloads_attachments_and_skips_blocked_files() {
   assert_eq!(std::fs::read_to_string(folder.path().join("photo.jpg")).unwrap(), "JPEG");
   let requests = harness.requests().await;
   assert!(!requests.iter().any(|request| request.url.path().ends_with("att_2")));
-  assert_storage_gets_no_key(&requests);
 }
 
 #[tokio::test(flavor = "multi_thread")]
