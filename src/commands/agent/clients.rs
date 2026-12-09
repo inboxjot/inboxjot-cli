@@ -12,7 +12,7 @@ use crate::error::{Error, Result};
 
 const SHARED_SKILL_DIR: &str = ".agents/skills/inboxjot";
 
-pub const SKILL_FILES: [(&str, &str); 10] = [
+pub const SKILL_FILES: [(&str, &str); 11] = [
   ("SKILL.md", include_str!("../../../skills/inboxjot/SKILL.md")),
   (
     "references/api-keys.md",
@@ -33,6 +33,10 @@ pub const SKILL_FILES: [(&str, &str); 10] = [
   (
     "references/errors-and-limits.md",
     include_str!("../../../skills/inboxjot/references/errors-and-limits.md"),
+  ),
+  (
+    "references/inbound.md",
+    include_str!("../../../skills/inboxjot/references/inbound.md"),
   ),
   ("references/mcp.md", include_str!("../../../skills/inboxjot/references/mcp.md")),
   (

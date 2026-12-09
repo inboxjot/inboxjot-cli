@@ -76,18 +76,41 @@ Conditions:
   "match": "all",
   "rules": [
     { "field": "property.plan", "operator": "is", "value": "pro" },
-    { "field": "email.opened", "operator": "within", "value": "30d" }
+    {
+      "match": "any",
+      "rules": [
+        { "field": "email.opened", "operator": "within", "value": "30d" },
+        {
+          "field": "event.order.completed",
+          "operator": "at_least",
+          "value": { "count": 2, "days": 30 },
+          "filter": {
+            "match": "all",
+            "rules": [
+              {
+                "field": "data.total",
+                "operator": "greater_than_or_equal",
+                "value": 50
+              }
+            ]
+          }
+        }
+      ]
+    }
   ]
 }
 ```
 
-- `match`: `all` or `any`. Up to 20 rules.
-- Fields: `email`, `first_name`, `last_name`, `language`, `status`, `created_at`, `segment`, `email.sent`, `email.delivered`, `email.opened`, `email.clicked`, `email.bounced`, `email.complained`, `property.<key>`.
+- `match`: `all` or `any`. A rule can be a group with its own `match` and `rules`. Groups go one level deep.
+- Up to 20 rules in all. The rules in event filters count too.
+- Fields: `email`, `first_name`, `last_name`, `language`, `status`, `created_at`, `segment`, `email.sent`, `email.delivered`, `email.opened`, `email.clicked`, `email.bounced`, `email.complained`, `property.<key>`, `event.<name>`.
 - Text operators: `is`, `is_not`, `contains`, `not_contains`, `starts_with`, `ends_with`, `is_set`, `is_not_set`.
-- Number operators: `equals`, `not_equals`, `greater_than`, `less_than`.
-- Date operators: `within`, `not_within`, `before`, `after`. A window is a date or a number of days, such as `30d`.
+- Number operators: `equals`, `not_equals`, `greater_than`, `greater_than_or_equal`, `less_than`, `less_than_or_equal`, `between`, `is_set`, `is_not_set`. `between` takes `[low, high]`.
+- Date operators: `within`, `not_within`, `before`, `after`, `is_set`, `is_not_set`. A window is a date or a number of days, such as `30d`.
+- `status` and choice properties: `is`, `is_not`. Choice properties also take `is_set` and `is_not_set`.
 - `segment`: `in`, `not_in`, with a static segment id.
-- Email activity: `within`, `not_within`, `at_least`, `never`. `at_least` takes `{ "count": 2, "days": 30 }`, count up to 1,000, up to 400 days.
+- Email activity and `event.<name>`: `within`, `not_within`, `at_least`, `never`. `at_least` takes `{ "count": 2, "days": 30 }`, count up to 1,000, up to 400 days.
+- An `event.<name>` rule can take a `filter`: conditions on the event properties. Filter rules use `data.<path>` fields, such as `data.plan` or `data.order.total`, with the text, number and date operators.
 
 ## Topics
 
@@ -112,7 +135,7 @@ A contact gets a topic when their topic status is `subscribed`, or when they hav
 
 ## Brands
 
-A brand is a name readers see on the unsubscribe page and in email footers, with its own logo and topics. Each workspace starts with a default brand. A workspace can have up to 20 brands. A contact who leaves one brand stays subscribed to the others.
+A brand is a name readers see on the unsubscribe page and in email footers, with its own logo and topics. Each workspace starts with a default brand. The plan sets how many brands a workspace can have: 1 on Hobby, 3 on Starter and 5 on Pro. A contact who leaves one brand stays subscribed to the others.
 
 - `GET /v1/brands` lists brands, oldest first. `POST /v1/brands` and `PATCH /v1/brands/{brand_id}` take `name` (1 to 100 characters).
 - `DELETE /v1/brands/{brand_id}` fails for the default brand and for a brand that still has topics.
@@ -134,17 +157,31 @@ A public topic with the form on accepts `POST /v1/forms/{topic_id}` with `email`
 
 `POST /v1/events` tells Inboxjot a contact did something. It answers `202` with `contact_id`.
 
-| Field   | Rules                                                                                                       |
-| ------- | ----------------------------------------------------------------------------------------------------------- |
-| `name`  | Required. 1 to 100 characters. Starts with a letter or number, then letters, numbers, `.`, `_`, `:` or `-`. |
-| `email` | Required. A new address creates a **subscribed** contact. Disposable addresses are refused.                 |
-| `data`  | Optional JSON object, up to 16 KB.                                                                          |
+```json
+{
+  "event": "order.completed",
+  "email": "riti@example.com",
+  "user_id": "usr_8842",
+  "properties": { "order_id": "4821", "total": 49 }
+}
+```
 
-- Automations with an Event received trigger for this name start a run.
+| Field         | Rules                                                                                                                                                                       |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `event`       | Required. The event name, 1 to 100 characters. Starts with a letter or number, then letters, numbers, `.`, `_`, `:` or `-`.                                                 |
+| `email`       | The contact address. A new address creates a **subscribed** contact. Disposable addresses are refused.                                                                      |
+| `user_id`     | Your id for the contact, 1 to 255 characters. With an `email`, it is saved on the contact. Without one, a contact must already have it, or the call answers `404`.          |
+| `properties`  | Optional event properties, a JSON object up to 16 KB.                                                                                                                       |
+| `id`          | Optional. Your id for the event, 1 to 64 letters, numbers, `-` or `_`. Inboxjot records an id once for 24 hours, so a retry with the same id is safe.                       |
+| `occurred_at` | Optional. ISO 8601 with an offset, within the last 400 days and not in the future. Leave it out for now. An event older than 72 hours is recorded but starts no automation. |
+
+- Send `email`, `user_id` or both. At least one is required.
+- An `email` and a `user_id` that belong to different contacts answer `409 conflict`.
+- `POST /v1/events/batch` takes an array of 1 to 100 events and answers `202` with `{ "data": [{ "contact_id" }, …] }`. A batch is all or nothing: one invalid event refuses the whole batch. The error message names the event, such as "Event 2".
+- Automations with an Event Received trigger for this event start a run.
 - Runs that wait for this event continue.
-- Emails in an automation started by the event can use `{{event.<field>}}` for each top-level field of `data`. Data from an event that resumes a Wait for Event step is not added.
-- Inboxjot sets the event time.
+- Emails in an automation started by the event can use `{{event.<field>}}` for each top-level event property. The properties of an event that resumes a Wait for Event step are not added.
 
 ## MCP Tools
 
-`list_contacts`, `get_contact`, `create_contact`, `update_contact`, `delete_contact`, `list_segments`, `list_topics`, `list_contact_properties`. There is no MCP tool for events or for creating segments and topics.
+`list_contacts`, `get_contact`, `create_contact`, `update_contact`, `set_contact_topics`, `set_contact_brands`, `delete_contact`, `list_segments`, `list_topics`, `list_contact_properties`, `list_brands`, `get_brand`, `create_brand`, `update_brand`, `delete_brand`. There is no MCP tool for events or for creating segments and topics.

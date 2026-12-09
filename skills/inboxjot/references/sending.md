@@ -6,21 +6,19 @@ Docs: https://inboxjot.com/docs/send-your-first-email, https://inboxjot.com/docs
 
 `POST /v1/emails` with a Sending or Full key. The answer is `202 Accepted` with `{ "id": "eml_…" }`.
 
-| Field            | Rules                                                                                                                                                                                      |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `from`           | On a verified domain, such as `Acme <hello@send.acme.dev>`. 3 to 320 characters. Required unless the template sets one.                                                                    |
-| `to`             | One address or a list. An address can carry a name: `Jane <jane@example.com>`. Up to 50 recipients across `to`, `cc` and `bcc`. Repeated addresses are sent once.                          |
-| `cc`, `bcc`      | One address or a list.                                                                                                                                                                     |
-| `reply_to`       | One address or a list. Defaults to the template's reply-to.                                                                                                                                |
-| `subject`        | 1 to 998 characters. Required unless the template sets one.                                                                                                                                |
-| `html`, `text`   | Send one or both, unless the template has content. Send both for the best result.                                                                                                          |
-| `template`       | `{ "id": "tpl_…", "variables": { … } }`. See Templates below.                                                                                                                              |
-| `headers`        | Up to 50. Allowed: `In-Reply-To`, `References`, `List-Unsubscribe`, `List-Unsubscribe-Post` and most `X-` headers. A few `X-` names are reserved. String values, no line breaks.           |
-| `tags`           | Up to 10 `{ "name", "value" }` pairs, each 1 to 256 letters, numbers, `_` or `-`. Names are unique. `email_id`, `workspace_id` and `campaign_id` are reserved. Tags come back in webhooks. |
-| `scheduled_at`   | ISO 8601 with an offset, in the future, up to 30 days ahead. Leave it out to send now.                                                                                                     |
-| `attachments`    | Up to 20 files, 30 MB in total. The whole request can be up to 45 MB.                                                                                                                      |
-| `open_tracking`  | `true` or `false`. Turns open tracking on or off for this email. Leave it out to use the domain setting. Opens are tracked only when the domain has a verified tracking domain.            |
-| `click_tracking` | `true` or `false`. Turns click tracking on or off for this email. Leave it out to use the domain setting. Clicks are tracked only when the domain has a verified tracking domain.          |
+| Field          | Rules                                                                                                                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `from`         | On a verified domain, such as `Acme <hello@send.acme.dev>`. 3 to 320 characters. Required unless the template sets one.                                                                    |
+| `to`           | One address or a list. An address can carry a name: `Jane <jane@example.com>`. Up to 50 recipients across `to`, `cc` and `bcc`. Repeated addresses are sent once.                          |
+| `cc`, `bcc`    | One address or a list.                                                                                                                                                                     |
+| `reply_to`     | One address or a list. Defaults to the template's reply-to.                                                                                                                                |
+| `subject`      | 1 to 998 characters. Required unless the template sets one.                                                                                                                                |
+| `html`, `text` | Send one or both, unless the template has content. Send both for the best result.                                                                                                          |
+| `template`     | `{ "id": "tpl_…", "variables": { … } }`. See Templates below.                                                                                                                              |
+| `headers`      | Up to 50. Allowed: `In-Reply-To`, `References`, `List-Unsubscribe`, `List-Unsubscribe-Post` and most `X-` headers. A few `X-` names are reserved. String values, no line breaks.           |
+| `tags`         | Up to 10 `{ "name", "value" }` pairs, each 1 to 256 letters, numbers, `_` or `-`. Names are unique. `email_id`, `workspace_id` and `campaign_id` are reserved. Tags come back in webhooks. |
+| `scheduled_at` | ISO 8601 with an offset, in the future, up to 30 days ahead. Leave it out to send now.                                                                                                     |
+| `attachments`  | Up to 20 files, 30 MB in total. The whole request can be up to 45 MB.                                                                                                                      |
 
 Attachment fields:
 
@@ -38,7 +36,7 @@ Attachment fields:
 
 - Each email takes the Send Email fields **without** `scheduled_at` and `attachments`.
 - Inboxjot checks every email first. When one fails, it queues none. The error message starts with the email number, such as "Email 2".
-- The daily limit accepts a batch only when the whole batch fits.
+- Sending limits accept a batch only when the whole batch fits.
 - Send one `Idempotency-Key` for the whole batch.
 
 Use a batch for many different emails at once, such as one per user. For one email to a segment, use a campaign.
@@ -57,6 +55,7 @@ A template holds content you send many times. Create it in the dashboard, with `
 }
 ```
 
+- A send by template id uses the **published** version, not the draft. Edits in the dashboard, with `PATCH /v1/templates/{template_id}`, or with the MCP `update_template` tool change only the draft. Publish with `POST /v1/templates/{template_id}/publish` or the MCP `publish_template` tool after the user confirms. Until then, the send fails or goes out with the old content.
 - The template's from, reply-to, subject and content fill the fields you leave out.
 - Fields in the request win over the template.
 - The template content is used only when the request has no `html` and no `text`.

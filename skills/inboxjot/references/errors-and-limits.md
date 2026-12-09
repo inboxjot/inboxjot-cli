@@ -24,20 +24,21 @@ Every error has the same JSON body:
 
 ## Error Names
 
-| Status | Name                             | Cause                                                                                                            | Retry                    |
-| ------ | -------------------------------- | ---------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| 400    | `validation_error`               | A field is missing or invalid, the body is not JSON, or an attachment could not be read.                         | No                       |
-| 400    | `invalid_idempotency_key`        | The key is not 1 to 256 printable ASCII characters.                                                              | No                       |
-| 401    | `unauthorized`                   | The key is missing, revoked or expired.                                                                          | No                       |
-| 403    | `forbidden`                      | The key cannot do this, or the from domain is not verified, every recipient is suppressed, or sending is paused. | No                       |
-| 403    | `limit_exceeded`                 | A workspace limit, such as 100 topics.                                                                           | No                       |
-| 404    | `not_found`                      | The object is not in this workspace.                                                                             | No                       |
-| 409    | `conflict`                       | The object is in the wrong state, or the name is taken.                                                          | No                       |
-| 409    | `concurrent_idempotent_requests` | A request with this key is still running.                                                                        | Yes, after 1 second      |
-| 413    | `payload_too_large`              | Over 45 MB for Send Email, 10 MB for Send Batch, 2 MB for other routes.                                          | No                       |
-| 422    | `invalid_idempotent_request`     | The key was used with a different request.                                                                       | No                       |
-| 429    | `rate_limit_exceeded`            | Over 10 requests per second for the key, or the daily sending limit.                                             | Yes, after `Retry-After` |
-| 500    | `unknown_error`                  | A failure on the Inboxjot side.                                                                                  | Yes, with backoff        |
+| Status | Name                             | Cause                                                                                                                 | Retry                    |
+| ------ | -------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| 400    | `validation_error`               | A field is missing or invalid, the body is not JSON, or an attachment could not be read.                              | No                       |
+| 400    | `invalid_idempotency_key`        | The key is not 1 to 256 printable ASCII characters.                                                                   | No                       |
+| 401    | `unauthorized`                   | The key is missing, revoked or expired.                                                                               | No                       |
+| 403    | `forbidden`                      | The key cannot do this, the from domain is not in the workspace, every recipient is suppressed, or sending is paused. | No                       |
+| 403    | `domain_not_verified`            | The from domain is in the workspace but not verified.                                                                 | No                       |
+| 403    | `limit_exceeded`                 | The plan's emails for this period are used up, or a workspace limit is reached, such as 100 topics.                   | No                       |
+| 404    | `not_found`                      | The object is not in this workspace.                                                                                  | No                       |
+| 409    | `conflict`                       | The object is in the wrong state, or the name is taken.                                                               | No                       |
+| 409    | `concurrent_idempotent_requests` | A request with this key is still running.                                                                             | Yes, after 1 second      |
+| 413    | `payload_too_large`              | Over 45 MB for Send Email, 10 MB for Send Batch, 2 MB for other routes.                                               | No                       |
+| 422    | `invalid_idempotent_request`     | The key was used with a different request.                                                                            | No                       |
+| 429    | `rate_limit_exceeded`            | Over 10 requests per second for the key, or over a daily sending limit set for the workspace.                         | Yes, after `Retry-After` |
+| 500    | `unknown_error`                  | A failure on the Inboxjot side.                                                                                       | Yes, with backoff        |
 
 ## Retry Loop
 
@@ -58,14 +59,12 @@ Each API key can make 10 requests per second. SMTP shares the counter.
 | `RateLimit-Reset`     | Seconds until the window resets.        |
 | `Retry-After`         | Seconds to wait. Only on a `429`.       |
 
-## Daily Sending Limit
+## Sending Limits
 
-- A new workspace can send 100 emails a day.
-- Each recipient counts once. One email to three addresses across `to`, `cc` and `bcc` counts as three.
-- The count resets at midnight UTC.
-- Over the limit, sends answer `429 rate_limit_exceeded`. A batch is accepted only when the whole batch fits.
-- Campaign test sends count too.
-- Settings › Sending shows today's count. Request Increase asks for more.
+- Each recipient counts once. One email to three addresses across `to`, `cc` and `bcc` counts as three. Campaign test sends count too.
+- **Plan:** each plan includes a number of emails per billing period. When the workspace can send no more this period, sends answer `403 limit_exceeded`, and the message says why. Do not retry. The fix is in Billing: turn on extra emails, raise the spend limit or upgrade the plan.
+- **Daily limit:** a workspace has no daily limit by default. Inboxjot can set one. Over it, sends answer `429 rate_limit_exceeded` with `Retry-After`. The count resets at midnight UTC. Settings › Sending shows the count, and Request Increase asks for more.
+- A batch is accepted only when the whole batch fits.
 
 ## Sending Pauses
 
@@ -73,7 +72,7 @@ Inboxjot pauses sending when the bounce rate reaches 4% or the complaint rate re
 
 ## Idempotency
 
-Every route that changes data takes an optional `Idempotency-Key` header.
+Every route that changes data takes an optional `Idempotency-Key` header, except a route whose response holds a secret: Create API Key, Roll API Key, Create Webhook and Rotate Webhook Secret. A stored response would keep the secret for 24 hours.
 
 - 1 to 256 printable ASCII characters. Scoped to the workspace. Kept for 24 hours.
 - Inboxjot compares the method, the path and the body.

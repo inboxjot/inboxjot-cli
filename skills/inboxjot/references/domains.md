@@ -2,7 +2,7 @@
 
 Docs: https://inboxjot.com/docs/domains, https://inboxjot.com/docs/api-reference/create-domain, https://inboxjot.com/docs/api-reference/verify-domain
 
-You send only from a domain that is verified in the workspace. A send from another domain answers `403 forbidden`.
+You send only from a domain that is verified in the workspace. A send from a domain that is not in the workspace answers `403 forbidden`. A send from a domain that is not verified yet answers `403 domain_not_verified`.
 
 ## Add a Domain
 
@@ -63,7 +63,6 @@ On a verified domain, in the dashboard:
 
 - **Track opens** and **Track clicks** are off by default.
 - **TLS** sets whether delivery needs an encrypted connection.
-- **Warmup** ramps up campaign and automation volume for 14 days. It is on by default. API and SMTP email is never held.
 - One verified domain can be the workspace default.
 - The return path domain can change.
 

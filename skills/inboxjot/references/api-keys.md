@@ -10,7 +10,7 @@ Authorization: Bearer ibx_…
 
 - Keys start with `ibx_`. Inboxjot stores only a hash of the secret part.
 - The key is shown once, when it is created. Store it as `INBOXJOT_API_KEY`.
-- Workspace admins create keys in the dashboard under API Keys, or with `inboxjot api-keys create` after `inboxjot login` with the `api_keys:write` scope. An API key cannot create, roll or delete keys.
+- Workspace admins create keys in the dashboard under API Keys. An agent cannot create one.
 
 ## Permissions
 

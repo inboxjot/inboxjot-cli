@@ -26,9 +26,16 @@ curl -X POST https://api.inboxjot.com/v1/webhooks \
 | `events` | At least one event type. On update, the list replaces the old one.                |
 | `status` | Update only: `enabled` or `disabled`. Send `enabled` to turn an endpoint back on. |
 
-**The response holds the signing secret once.** Store it as `INBOXJOT_WEBHOOK_SECRET`. Later, copy it from the webhook page in the dashboard. The API and the MCP tool `list_webhooks` never return it again.
+**The response holds the signing secret.** Store it as `INBOXJOT_WEBHOOK_SECRET`. Other webhook responses and the MCP tool `list_webhooks` do not include it.
 
 Other calls: `GET /v1/webhooks`, `GET /v1/webhooks/{endpoint_id}` (with recent deliveries), `PATCH /v1/webhooks/{endpoint_id}`, `DELETE /v1/webhooks/{endpoint_id}`.
+
+| Call                                     | Effect                                                                                  |
+| ---------------------------------------- | --------------------------------------------------------------------------------------- |
+| `GET /v1/webhooks/{endpoint_id}/secret`  | Returns the signing secret. The dashboard webhook page also shows it.                   |
+| `POST /v1/webhooks/{endpoint_id}/secret` | Replaces the signing secret and returns the new one. The old one stops working at once. |
+
+Create Webhook and the secret routes take no `Idempotency-Key`, because a stored response would keep the secret.
 
 ## Event Types
 
@@ -47,8 +54,10 @@ Other calls: `GET /v1/webhooks`, `GET /v1/webhooks/{endpoint_id}` (with recent d
 | `contact.created`        | A contact was created.                                                                                                                               |
 | `contact.updated`        | A contact changed.                                                                                                                                   |
 | `contact.deleted`        | A contact was deleted. Data is the contact as it was.                                                                                                |
+| `email.received`         | An inbox received a message. See [inbound.md](inbound.md).                                                                                           |
+| `email.held`             | A message was held as spam or a virus.                                                                                                               |
 
-Email event data: `email_id`, `to`, `from`, `subject`, and `tags` when the email had tags. Contact event data: `contact_id`, `email`, `first_name`, `last_name`, `status`, `language`, `properties`, `created_at`, `updated_at`.
+Email event data: `email_id`, `to`, `from`, `subject`, and `tags` when the email had tags. Contact event data: `contact_id`, `email`, `user_id`, `first_name`, `last_name`, `status`, `language`, `properties`, `brands` (each `{ "brand_id", "status" }`), `created_at`, `updated_at`. Inbound event data: `message_id`, `inbox_id`, `thread_id`, `from`, `to`, `cc`, `recipient`, `subject`, `received_at`, `status`, `tags`, `attachments`, `authentication`, `spam`, `virus`. It has no body.
 
 ```json
 {
