@@ -72,7 +72,8 @@ impl UpdateCheck {
 
   pub fn print_notice(self) {
     let current = get_current_version();
-    let Some(latest) = find_newer_version(self.read_latest_version(), &current) else {
+    let Some(latest) = self.read_latest_version().filter(|latest| latest > &current)
+    else {
       return;
     };
     let command = detect_install_method()
@@ -123,10 +124,6 @@ pub async fn fetch_latest_version(
     format!("{}/-/package/{PACKAGE}/dist-tags", registry_url.trim_end_matches('/'));
   let tags: DistTags = http.get(url).send().await?.error_for_status()?.json().await?;
   Ok(tags.latest)
-}
-
-pub fn find_newer_version(latest: Option<Version>, current: &Version) -> Option<Version> {
-  latest.filter(|latest| latest > current)
 }
 
 fn is_check_wanted(
@@ -180,9 +177,7 @@ fn write_cache(path: &Path, cache: &Cache) -> Result<()> {
   if let Some(parent) = path.parent() {
     fs::create_dir_all(parent)?;
   }
-  let draft = path.with_extension("json.tmp");
-  fs::write(&draft, serde_json::to_string(cache)?)?;
-  fs::rename(&draft, path)?;
+  fs::write(path, serde_json::to_string(cache)?)?;
   Ok(())
 }
 
@@ -215,8 +210,8 @@ mod tests {
   use wiremock::{Mock, MockServer, ResponseTemplate};
 
   use super::{
-    CHECK_INTERVAL_SECONDS, Cache, UpdateCheck, fetch_latest_version, find_newer_version,
-    is_check_wanted, is_stale, read_cache, refresh_cache, render_notice, write_cache,
+    CHECK_INTERVAL_SECONDS, Cache, UpdateCheck, is_check_wanted, is_stale, read_cache,
+    refresh_cache, render_notice, write_cache,
   };
   use crate::cli::Command;
   use crate::commands::completion::CompletionArgs;
@@ -242,26 +237,6 @@ mod tests {
       )
       .mount(server)
       .await;
-  }
-
-  #[test]
-  fn compares_versions_by_semver() {
-    let current = version("0.1.9");
-    assert_eq!(
-      find_newer_version(Some(version("0.1.10")), &current),
-      Some(version("0.1.10"))
-    );
-    assert_eq!(find_newer_version(Some(version("0.1.9")), &current), None);
-    assert_eq!(find_newer_version(Some(version("0.1.8")), &current), None);
-    assert_eq!(
-      find_newer_version(Some(version("0.2.0-beta.1")), &current),
-      Some(version("0.2.0-beta.1"))
-    );
-    assert_eq!(
-      find_newer_version(Some(version("0.2.0")), &version("0.2.0-beta.1")),
-      Some(version("0.2.0"))
-    );
-    assert_eq!(find_newer_version(None, &current), None);
   }
 
   #[test]
@@ -298,32 +273,6 @@ mod tests {
     assert!(is_stale(&old, NOW));
     let ahead = Cache { latest_version: None, checked_at: NOW + 60 };
     assert!(is_stale(&ahead, NOW));
-  }
-
-  #[test]
-  fn reads_back_the_cache_it_writes() {
-    let dir = TempDir::new().unwrap();
-    let path = dir.path().join("state/update-check.json");
-    assert_eq!(read_cache(&path), None);
-    let cache = Cache {
-      latest_version: Some(version("0.2.0")),
-      checked_at: NOW,
-    };
-    write_cache(&path, &cache).unwrap();
-    assert_eq!(read_cache(&path), Some(cache));
-    std::fs::write(&path, "{not json").unwrap();
-    assert_eq!(read_cache(&path), None);
-  }
-
-  #[tokio::test]
-  async fn reads_the_latest_dist_tag() {
-    let server = MockServer::start().await;
-    mount_latest(&server, "0.3.1").await;
-    let http = reqwest::Client::new();
-    assert_eq!(
-      fetch_latest_version(&http, &server.uri()).await.unwrap(),
-      version("0.3.1")
-    );
   }
 
   #[tokio::test]

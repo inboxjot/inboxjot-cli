@@ -46,7 +46,7 @@ pub async fn run(context: &Context) -> Result<()> {
     commands: Vec::new(),
   };
 
-  if latest.is_some() && update::find_newer_version(latest, &current).is_none() {
+  if latest.as_ref().is_some_and(|latest| latest <= &current) {
     return print_report(&report, context);
   }
   let Some(command) = method.get_upgrade_command() else {
