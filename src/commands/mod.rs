@@ -26,6 +26,7 @@ pub mod suppressions;
 pub mod templates;
 pub mod topics;
 pub mod trigger;
+pub mod upgrade;
 pub mod webhooks;
 
 use crate::cli::Command;
@@ -62,6 +63,7 @@ pub async fn run(command: Command, context: &Context) -> Result<()> {
     Command::Open(args) => open::run(&args, context),
     Command::Api(args) => api::run(args, context).await,
     Command::Doctor => doctor::run(context).await,
+    Command::Upgrade => upgrade::run(context).await,
     Command::Agent(command) => agent::run(command, context),
     Command::Completion(args) => completion::run(&args),
     Command::Help(args) => help::run(&args, context),

@@ -94,6 +94,7 @@ pub enum Command {
     about = "Log in with the browser, or save an API key",
     after_help = examples!(
       "inboxjot login",
+      "inboxjot login --device-code",
       "inboxjot login --api-key - < key.txt",
     ),
   )]
@@ -221,6 +222,11 @@ pub enum Command {
     after_help = examples!("inboxjot doctor"),
   )]
   Doctor,
+  #[command(
+    about = "Upgrade the CLI with the package manager that installed it",
+    after_help = examples!("inboxjot upgrade"),
+  )]
+  Upgrade,
   #[command(subcommand, about = "Connect AI coding agents to Inboxjot")]
   Agent(agent::AgentCommand),
   #[command(

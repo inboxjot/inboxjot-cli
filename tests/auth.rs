@@ -167,3 +167,54 @@ async fn keeps_the_saved_api_url_on_a_second_login() {
   assert!(config.contains("dashboard_url = \"http://localhost:3000\""), "{config}");
   assert_eq!(harness.requests().await.len(), 2);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn logs_in_with_a_device_code_outside_a_terminal() {
+  let harness = Harness::start().await;
+  let uri = harness.server.uri();
+  Mock::given(method("GET"))
+    .and(path("/.well-known/oauth-authorization-server"))
+    .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+      "authorization_endpoint": format!("{uri}/oauth/authorize"),
+      "token_endpoint": format!("{uri}/v1/oauth/token"),
+      "revocation_endpoint": format!("{uri}/v1/oauth/revoke"),
+      "device_authorization_endpoint": format!("{uri}/v1/oauth/device_authorization"),
+      "scopes_supported": ["domains:read"],
+    })))
+    .mount(&harness.server)
+    .await;
+  Mock::given(method("POST"))
+    .and(path("/v1/oauth/device_authorization"))
+    .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+      "device_code": "dc_1",
+      "user_code": "WDJB-MJHT",
+      "verification_uri": "https://app.example.com/device",
+      "verification_uri_complete": "https://app.example.com/device?user_code=WDJB-MJHT",
+      "expires_in": 600,
+      "interval": 0,
+    })))
+    .mount(&harness.server)
+    .await;
+  Mock::given(method("POST"))
+    .and(path("/v1/oauth/token"))
+    .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+      "access_token": "at_1", "token_type": "bearer", "expires_in": 3600,
+      "refresh_token": "rt_1", "scope": "domains:read", "workspace_slug": WORKSPACE,
+    })))
+    .mount(&harness.server)
+    .await;
+
+  let output = harness
+    .inboxjot()
+    .env_remove("INBOXJOT_API_KEY")
+    .args(["login", "--device-code"])
+    .output()
+    .unwrap();
+
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(output.status.success(), "{stderr}");
+  assert!(
+    stderr.contains("https://app.example.com/device?user_code=WDJB-MJHT"),
+    "{stderr}"
+  );
+}

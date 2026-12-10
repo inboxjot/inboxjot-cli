@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 const { spawn } = require('node:child_process');
+const path = require('node:path');
 
 const platform = `${process.platform}-${process.arch}`;
 const extension = process.platform === 'win32' ? '.exe' : '';
@@ -14,7 +15,15 @@ try {
   process.exit(1);
 }
 
-const child = spawn(binary, process.argv.slice(2), { stdio: 'inherit' });
+const root = path.resolve(__dirname, '..', '..', '..');
+const isGlobal =
+  path.basename(root) === 'node_modules' &&
+  ['lib', 'npm'].includes(path.basename(path.dirname(root)));
+
+const child = spawn(binary, process.argv.slice(2), {
+  stdio: 'inherit',
+  env: isGlobal ? { ...process.env, INBOXJOT_MANAGED_BY_NPM: '1' } : process.env,
+});
 
 process.on('SIGINT', () => {});
 for (const signal of ['SIGTERM', 'SIGHUP']) {

@@ -24,7 +24,7 @@ inboxjot domains verify acme.com --wait
 inboxjot send --from hi@acme.com --to delivered@inboxjot.dev --subject "It works" --text "Hello"
 ```
 
-`inboxjot login` opens the browser and saves the login in the OS keychain. In CI, set `INBOXJOT_API_KEY` instead.
+`inboxjot login` opens the browser and saves the login in the OS keychain. Over SSH, or on a machine without a browser, it prints a link and a code instead: open the link on any device and approve the login there. `inboxjot login --device-code` always uses the code. In CI, set `INBOXJOT_API_KEY` instead.
 
 ### Commands
 
@@ -42,8 +42,19 @@ inboxjot send --from hi@acme.com --to delivered@inboxjot.dev --subject "It works
 | `api` | Call any API route with your login |
 | `doctor` | Check your setup |
 | `agent setup` | Add the Inboxjot MCP server and skill to Claude Code, Cursor, Codex and VS Code |
+| `upgrade` | Update the CLI with npm or Homebrew, whichever installed it |
 
 Run `inboxjot help <command>` or see the [CLI docs](https://inboxjot.com/docs/cli) for every option.
+
+### Upgrade
+
+```sh
+inboxjot upgrade
+```
+
+`upgrade` runs `npm install -g @inboxjot/cli@latest` or `brew upgrade inboxjot/tap/inboxjot`, for the package manager that installed the CLI. When it cannot tell, it prints both commands and changes nothing.
+
+Once a day, the CLI checks npm for a new version in the background and prints a short notice on stderr after the command output. The notice is off in CI, with `--json`, and when the output is not a terminal. Set `INBOXJOT_NO_UPDATE_NOTIFIER=1` to turn it off.
 
 ### Test Addresses
 

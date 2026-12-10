@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::io::Read;
 
 use inboxjot::ErrorName;
@@ -9,7 +10,7 @@ use crate::context::Context;
 use crate::credentials::{self, OAuthTokens, Profile, Secrets, Source};
 use crate::error::{Error, Kind, Result};
 use crate::login_page::Access;
-use crate::oauth::{self, Grant};
+use crate::oauth::{self, Discovery, Grant};
 use crate::output::column;
 use crate::ui::mark::Mark;
 use crate::ui::spinner;
@@ -26,10 +27,17 @@ pub struct LoginArgs {
     help = "Read an API key from stdin instead of logging in with the browser, such as --api-key - < key.txt"
   )]
   pub api_key: Option<String>,
+
+  #[arg(
+    long,
+    conflicts_with = "api_key",
+    help = "Log in by approving a code in a browser on another device, such as over SSH"
+  )]
+  pub device_code: bool,
 }
 
 pub async fn login(args: LoginArgs, context: &Context) -> Result<()> {
-  if args.api_key.is_some() || !context.interactive {
+  if args.api_key.is_some() || (!context.interactive && !args.device_code) {
     return login_with_key(args.api_key.as_deref(), context).await;
   }
 
@@ -37,7 +45,100 @@ pub async fn login(args: LoginArgs, context: &Context) -> Result<()> {
   if context.output.is_rich() {
     anstream::eprintln!();
   }
-  login_with_browser(context).await
+  if args.device_code
+    || should_use_device_login(|name| std::env::var_os(name), cfg!(target_os = "linux"))
+  {
+    return login_with_device(context).await;
+  }
+
+  match login_with_browser(context).await {
+    Err(error) if error.name == "browser_unavailable" => {
+      context
+        .output
+        .info("Could not open a browser, so log in with a code instead.");
+      login_with_device(context).await
+    }
+    result => result,
+  }
+}
+
+fn should_use_device_login(
+  read_env: impl Fn(&str) -> Option<OsString>,
+  is_linux: bool,
+) -> bool {
+  let is_set = |name: &str| read_env(name).is_some_and(|value| !value.is_empty());
+  let has_display = is_set("DISPLAY") || is_set("WAYLAND_DISPLAY");
+
+  is_set("SSH_CONNECTION") || is_set("SSH_TTY") || (is_linux && !has_display)
+}
+
+async fn login_with_device(context: &Context) -> Result<()> {
+  let api_url = context.get_api_url()?;
+  let http = oauth::build_http()?;
+  let discovery = oauth::read_discovery(&http, &api_url).await?;
+
+  let mut spinner = None;
+  let mut shown_code = String::new();
+  let grant = oauth::authorize_device(&http, &discovery, &api_url, |user_code, link| {
+    shown_code = user_code.to_owned();
+    print_device_code(user_code, link, context);
+    let hint = Line::new(vec![
+      Span::styled("  ctrl+c", DIM),
+      Span::styled(" cancel · nothing is saved until you approve", FAINT),
+    ]);
+    spinner = Some(
+      context
+        .output
+        .start_spinner("Waiting for approval in the browser", &[hint]),
+    );
+  })
+  .await;
+  if let Some(spinner) = spinner {
+    spinner.finish();
+  }
+  if grant.is_ok() && context.output.is_rich() {
+    anstream::eprintln!(
+      "{}",
+      Line::new(vec![
+        Span::raw("  "),
+        Mark::Done.span(),
+        Span::raw(" Approved in the browser"),
+        Span::styled("  code ", DIM),
+        Span::styled(shown_code, TITLE),
+      ])
+    );
+  }
+
+  save_login(context, api_url, discovery, grant?).await
+}
+
+fn print_device_code(user_code: &str, link: &str, context: &Context) {
+  if !context.output.is_rich() {
+    anstream::eprintln!("Open this link on any device to approve the login: {link}");
+    anstream::eprintln!("Check that it shows the code {user_code}.");
+    return;
+  }
+
+  anstream::eprintln!(
+    "{}",
+    Line::new(vec![
+      Span::raw("    "),
+      Span::styled("Open this link on any device to approve the login", SECONDARY),
+    ])
+  );
+  anstream::eprintln!(
+    "{}",
+    Line::new(vec![Span::raw("    "), Span::styled(link.to_owned(), ACTION)])
+  );
+  anstream::eprintln!(
+    "{}",
+    Line::new(vec![
+      Span::raw("    "),
+      Span::styled("Check that it shows the code ", SECONDARY),
+      Span::styled(user_code.to_owned(), TITLE),
+    ])
+  );
+  anstream::eprintln!();
 }
 
 async fn login_with_key(flag: Option<&str>, context: &Context) -> Result<()> {
@@ -71,13 +172,9 @@ async fn login_with_browser(context: &Context) -> Result<()> {
 
   let login_code = oauth::create_login_code()?;
   let mut spinner = None;
-  let mut opened = false;
   let grant = oauth::authorize(&http, &discovery, &api_url, &login_code, |url| {
-    opened = open_browser(url);
-    if !opened {
-      context
-        .output
-        .info(&format!("Open this address in your browser: {url}"));
+    if !open_browser(url) {
+      return false;
     }
     let hint = Line::new(vec![
       Span::styled("  ctrl+c", DIM),
@@ -87,19 +184,19 @@ async fn login_with_browser(context: &Context) -> Result<()> {
       &format!("Approve in the browser if it shows the code {login_code}"),
       &[hint],
     ));
+    true
   })
   .await;
   if let Some(spinner) = spinner {
     spinner.finish();
   }
   if grant.is_ok() && context.output.is_rich() {
-    let action = if opened { "Opened the browser" } else { "Approved in the browser" };
     anstream::eprintln!(
       "{}",
       Line::new(vec![
         Span::raw("  "),
         Mark::Done.span(),
-        Span::raw(format!(" {action}")),
+        Span::raw(" Opened the browser"),
         Span::styled("  code ", DIM),
         Span::styled(login_code.clone(), TITLE),
         Span::styled(" matched", DIM),
@@ -107,13 +204,22 @@ async fn login_with_browser(context: &Context) -> Result<()> {
     );
   }
 
+  save_login(context, api_url, discovery, grant?).await
+}
+
+async fn save_login(
+  context: &Context,
+  api_url: String,
+  discovery: Discovery,
+  grant: Grant,
+) -> Result<()> {
   let Grant {
     tokens,
     workspace_slug,
     workspace_name,
     user_name,
     user_email,
-  } = grant?;
+  } = grant;
   let workspace_label = workspace_name.clone();
   let workspace = workspace_slug.ok_or_else(|| {
     Error::failed("login_failed", "The login did not name a workspace.")
@@ -543,8 +649,33 @@ fn get_key_hint(api_key: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-  use super::{get_access_label, get_key_hint};
+  use std::ffi::OsString;
+
+  use super::{get_access_label, get_key_hint, should_use_device_login};
   use crate::credentials::OAuthTokens;
+
+  fn read_env(set: &[&'static str]) -> impl Fn(&str) -> Option<OsString> {
+    move |name| set.contains(&name).then(|| OsString::from("1"))
+  }
+
+  #[test]
+  fn uses_the_device_login_over_ssh() {
+    assert!(should_use_device_login(read_env(&["SSH_CONNECTION", "DISPLAY"]), false));
+    assert!(should_use_device_login(read_env(&["SSH_TTY"]), false));
+  }
+
+  #[test]
+  fn uses_the_device_login_on_linux_without_a_display() {
+    assert!(should_use_device_login(read_env(&[]), true));
+    assert!(!should_use_device_login(read_env(&["DISPLAY"]), true));
+    assert!(!should_use_device_login(read_env(&["WAYLAND_DISPLAY"]), true));
+  }
+
+  #[test]
+  fn keeps_the_browser_login_on_a_desktop() {
+    assert!(!should_use_device_login(read_env(&[]), false));
+    assert!(!should_use_device_login(|_| Some(OsString::new()), false));
+  }
 
   fn build_tokens(scopes: &[&str], supported: &[&str]) -> OAuthTokens {
     OAuthTokens {
