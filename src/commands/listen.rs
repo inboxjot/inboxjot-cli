@@ -321,6 +321,7 @@ fn build_forward(url: &str, secret: &str) -> Result<Forward> {
     .ok_or_else(invalid)?;
   let http = reqwest::Client::builder()
     .timeout(FORWARD_TIMEOUT)
+    .connect_timeout(crate::api::CONNECT_TIMEOUT)
     .user_agent(CLI_USER_AGENT)
     .tls_certs_merge(crate::api::get_fallback_roots())
     .build()?;

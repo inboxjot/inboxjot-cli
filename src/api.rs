@@ -22,6 +22,7 @@ pub const DEFAULT_API_URL: &str = "https://api.inboxjot.com";
 pub const CLI_USER_AGENT: &str = concat!("inboxjot-cli/", env!("CARGO_PKG_VERSION"));
 
 pub const TIMEOUT: Duration = Duration::from_secs(60);
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const UPLOAD_CHUNK: usize = 64 * 1024;
 const MAX_RETRIES: u32 = 2;
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(60);
@@ -85,6 +86,7 @@ impl Api {
     })?;
     let http = reqwest::Client::builder()
       .timeout(TIMEOUT)
+      .connect_timeout(CONNECT_TIMEOUT)
       .tls_certs_merge(get_fallback_roots())
       .build()?;
 
@@ -212,6 +214,7 @@ impl Api {
   pub async fn get_download_link(&self, segments: &[&str]) -> Result<Url> {
     let http = reqwest::Client::builder()
       .timeout(TIMEOUT)
+      .connect_timeout(CONNECT_TIMEOUT)
       .tls_certs_merge(get_fallback_roots())
       .redirect(Policy::none())
       .build()?;

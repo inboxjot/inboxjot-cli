@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
-use crate::api::CLI_USER_AGENT;
+use crate::api::{CLI_USER_AGENT, CONNECT_TIMEOUT};
 use crate::credentials::OAuthTokens;
 use crate::error::{Error, Result};
 use crate::login_page::{Access, LoginOutcome, render_login_page};
@@ -86,6 +86,7 @@ pub fn build_http() -> Result<reqwest::Client> {
       .user_agent(CLI_USER_AGENT)
       .redirect(reqwest::redirect::Policy::none())
       .timeout(Duration::from_secs(30))
+      .connect_timeout(CONNECT_TIMEOUT)
       .tls_certs_merge(crate::api::get_fallback_roots())
       .build()?,
   )

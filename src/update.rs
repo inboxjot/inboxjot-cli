@@ -9,7 +9,7 @@ use jiff::Timestamp;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 
-use crate::api::{CLI_USER_AGENT, get_fallback_roots};
+use crate::api::{CLI_USER_AGENT, CONNECT_TIMEOUT, get_fallback_roots};
 use crate::cli::Command;
 use crate::error::{Error, Result};
 use crate::install::detect_install_method;
@@ -117,6 +117,7 @@ pub fn build_http(timeout: Duration) -> Result<reqwest::Client> {
     reqwest::Client::builder()
       .user_agent(CLI_USER_AGENT)
       .timeout(timeout)
+      .connect_timeout(CONNECT_TIMEOUT)
       .tls_certs_merge(get_fallback_roots())
       .build()?,
   )
