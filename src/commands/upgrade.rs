@@ -60,6 +60,19 @@ pub async fn run(context: &Context) -> Result<()> {
   run_package_manager(command, context)?;
   report.installed_version =
     exe.and_then(|exe| read_installed_version(&install::get_installed_exe(method, &exe)));
+  if let (Some(latest), Some(installed)) = (&latest, &report.installed_version)
+    && installed <= &current
+  {
+    let text = command.join(" ");
+    return Err(
+      Error::failed(
+        "upgrade_unchanged",
+        format!("The Inboxjot CLI is still {installed}."),
+      )
+      .with_reason(format!("{text} finished, but did not install {latest}."))
+      .with_next(text, "Run the upgrade by hand"),
+    );
+  }
   report.status = match &report.installed_version {
     Some(installed) if installed > &current => Status::Upgraded,
     Some(_) => Status::UpToDate,
@@ -97,7 +110,11 @@ fn run_package_manager(command: &[&str], context: &Context) -> Result<()> {
   if !context.output.is_json() {
     context.output.info(&format!("Running {text}"));
   }
-  let status = Command::new(path).args(args).stdout(std::io::stderr()).status()?;
+  let status = Command::new(path)
+    .args(args)
+    .env("HOMEBREW_AUTO_UPDATE_SECS", "0")
+    .stdout(std::io::stderr())
+    .status()?;
   if status.success() {
     return Ok(());
   }

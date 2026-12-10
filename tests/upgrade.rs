@@ -71,3 +71,33 @@ async fn still_lists_the_commands_when_the_registry_fails() {
   assert_eq!(report["status"], "manual");
   assert_eq!(report["latest_version"], Value::Null);
 }
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn fails_when_the_package_manager_installs_nothing_new() {
+  use std::os::unix::fs::PermissionsExt;
+
+  let harness = Harness::start().await;
+  let body = json!({ "latest": "99.0.0" });
+  mount_latest(&harness, ResponseTemplate::new(200).set_body_json(body)).await;
+  let bin = harness.config_dir.path().join("bin");
+  std::fs::create_dir_all(&bin).unwrap();
+  let npm = bin.join("npm");
+  std::fs::write(&npm, "#!/bin/sh\nexit 0\n").unwrap();
+  std::fs::set_permissions(&npm, std::fs::Permissions::from_mode(0o755)).unwrap();
+  let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+
+  let output = harness
+    .inboxjot()
+    .env("INBOXJOT_REGISTRY_URL", harness.server.uri())
+    .env("INBOXJOT_MANAGED_BY_NPM", "1")
+    .env("PATH", path)
+    .args(["upgrade", "--json"])
+    .output()
+    .unwrap();
+
+  assert!(!output.status.success());
+  let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+  assert_eq!(error["error"]["name"], "upgrade_unchanged");
+  assert_eq!(error["error"]["message"], format!("The Inboxjot CLI is still {VERSION}."));
+}
