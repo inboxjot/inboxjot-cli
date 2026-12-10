@@ -381,7 +381,7 @@ async fn delete(args: &InboxArgs, context: &Context) -> Result<()> {
 
   context.confirm_delete(
     &format!("Delete {address}?"),
-    "Mail to this address stops arriving. Its messages stay.",
+    "Mail to this address stops arriving, and its messages are deleted.",
   )?;
 
   api.delete(&["v1", "inboxes", &id]).await?;

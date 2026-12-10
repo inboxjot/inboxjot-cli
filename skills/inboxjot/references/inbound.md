@@ -15,7 +15,7 @@ An inbox address is on a receiving domain or on the workspace's shared domain (`
 | `POST /v1/inboxes`                              | Creates an inbox. `destination` is `webhook` (with `webhook_endpoint_id`), `api` or `forward` (with `forward_to`). |
 | `GET /v1/inboxes`, `GET /v1/inboxes/{inbox_id}` | Lists or gets inboxes with their counts. `search` matches names and addresses.                                     |
 | `PATCH /v1/inboxes/{inbox_id}`                  | Changes fields. `paused: true` keeps new mail with the status `paused`; `paused: false` delivers it.               |
-| `DELETE /v1/inboxes/{inbox_id}`                 | Deletes the inbox. Its messages stay until they expire. Confirm with the user first.                               |
+| `DELETE /v1/inboxes/{inbox_id}`                 | Deletes the inbox and its messages. Confirm with the user first.                                                   |
 | `POST /v1/inboxes/{inbox_id}/test`              | Sends a test message to the inbox address. At most 10 per hour per workspace.                                      |
 | `POST /v1/inboxes/{inbox_id}/forwarding/resend` | Sends a new confirmation link to `forward_to`. The old link stops working.                                         |
 | `GET /v1/inbound/stats`                         | Received mail per day and in total. `from` and `to` as `YYYY-MM-DD`, 1 to 400 days.                                |

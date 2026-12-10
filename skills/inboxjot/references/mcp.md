@@ -73,7 +73,7 @@ The person picks Full Access, Read Only, or a custom set of areas. Each area has
 | `get_inbox`                | `inbound:read`      | One inbox: address, destination, forwarding, pause state, counts.                                                                |
 | `create_inbox`             | `inbound:write`     | An inbox on a receiving domain or the shared address. A forward waits for approval by email first.                               |
 | `update_inbox`             | `inbound:write`     | Name, address, destination, webhook, forward address, or pause and resume.                                                       |
-| `delete_inbox`             | `inbound:write`     | Deletes an inbox. Its messages stay. Confirm with the user first.                                                                |
+| `delete_inbox`             | `inbound:write`     | Deletes an inbox and its messages. Confirm with the user first.                                                                  |
 | `send_test_message`        | `inbound:write`     | Sends a test message to the inbox address. At most 10 per hour.                                                                  |
 | `resend_forwarding_link`   | `inbound:write`     | Emails the approval link again, or a new confirmation link to the forward address.                                               |
 | `get_inbound_stats`        | `inbound:read`      | Received mail per day and in total for a date range.                                                                             |
