@@ -1,7 +1,7 @@
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::thread::JoinHandle;
+use std::sync::mpsc::{self, Receiver};
 use std::time::Duration;
 
 use etcetera::BaseStrategy;
@@ -24,6 +24,7 @@ const PACKAGE: &str = "@inboxjot/cli";
 const CACHE_FILE: &str = "update-check.json";
 const CHECK_INTERVAL_SECONDS: i64 = 24 * 60 * 60;
 const CHECK_TIMEOUT: Duration = Duration::from_secs(5);
+const EXIT_WAIT: Duration = Duration::from_millis(300);
 
 #[derive(Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 struct Cache {
@@ -39,7 +40,7 @@ struct DistTags {
 #[derive(Debug)]
 pub struct UpdateCheck {
   cached: Option<Version>,
-  refresh: Option<JoinHandle<Option<Version>>>,
+  refresh: Option<Receiver<Option<Version>>>,
 }
 
 impl UpdateCheck {
@@ -51,23 +52,28 @@ impl UpdateCheck {
     }
 
     let previous = cached.clone();
-    let refresh = std::thread::spawn(move || {
-      let runtime = tokio::runtime::Builder::new_current_thread()
+    let _ =
+      write_cache(&path, &Cache { latest_version: previous.clone(), checked_at: now });
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+      let latest = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .ok()?;
-      runtime.block_on(refresh_cache(&path, &registry_url, previous, now))
+        .ok()
+        .and_then(|runtime| {
+          runtime.block_on(refresh_cache(&path, &registry_url, previous, now))
+        });
+      let _ = sender.send(latest);
     });
-    Self { cached, refresh: Some(refresh) }
+    Self { cached, refresh: Some(receiver) }
   }
 
   fn read_latest_version(self) -> Option<Version> {
-    match self.refresh {
-      Some(refresh) if refresh.is_finished() => {
-        refresh.join().ok().flatten().or(self.cached)
-      }
-      _ => self.cached,
-    }
+    self
+      .refresh
+      .and_then(|refresh| refresh.recv_timeout(EXIT_WAIT).ok())
+      .flatten()
+      .or(self.cached)
   }
 
   pub fn print_notice(self) {
@@ -177,7 +183,9 @@ fn write_cache(path: &Path, cache: &Cache) -> Result<()> {
   if let Some(parent) = path.parent() {
     fs::create_dir_all(parent)?;
   }
-  fs::write(path, serde_json::to_string(cache)?)?;
+  let temp = path.with_extension("tmp");
+  fs::write(&temp, serde_json::to_string(cache)?)?;
+  fs::rename(temp, path)?;
   Ok(())
 }
 
@@ -311,10 +319,9 @@ mod tests {
 
     let check = UpdateCheck::start(path.clone(), server.uri(), NOW);
     assert_eq!(check.cached, Some(version("0.2.0")));
-    while !check.refresh.as_ref().unwrap().is_finished() {
-      tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    }
-    assert_eq!(check.read_latest_version(), Some(version("9.0.0")));
+    assert_eq!(read_cache(&path).unwrap().checked_at, NOW);
+    let refresh = check.refresh.unwrap();
+    assert_eq!(refresh.recv().unwrap(), Some(version("9.0.0")));
     assert_eq!(read_cache(&path).unwrap().latest_version, Some(version("9.0.0")));
   }
 
