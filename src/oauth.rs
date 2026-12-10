@@ -217,6 +217,7 @@ pub async fn authorize_device(
 
   let response = client
     .exchange_device_access_token(&details)
+    .set_max_backoff_interval(Duration::from_secs(60))
     .add_extra_param("resource", resource)
     .request_async(&send, tokio::time::sleep, None)
     .await
