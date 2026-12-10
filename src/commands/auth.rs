@@ -37,7 +37,7 @@ pub struct LoginArgs {
 }
 
 pub async fn login(args: LoginArgs, context: &Context) -> Result<()> {
-  if args.api_key.is_some() || !context.interactive {
+  if args.api_key.is_some() || (!context.interactive && !args.device_code) {
     return login_with_key(args.api_key.as_deref(), context).await;
   }
 
