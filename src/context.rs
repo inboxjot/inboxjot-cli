@@ -61,6 +61,10 @@ impl Context {
     }
   }
 
+  pub fn get_agent_id(&self) -> Option<&'static str> {
+    self.agent_id
+  }
+
   pub async fn api(&self) -> Result<Api> {
     if let Some(credential) = credentials::read_credential(&self.profile)? {
       return self.build_api(credential.api_key);

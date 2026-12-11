@@ -302,7 +302,7 @@ async fn gives_an_agent_a_hint_on_the_root() {
   let root = parse_json(&output.stdout);
   assert_eq!(
     root["hint"],
-    "inboxjot help search <task> finds a command. inboxjot docs lists the guides."
+    "inboxjot help search <task> finds a command. inboxjot docs search <question> finds a guide."
   );
   assert!(String::from_utf8(output.stderr).unwrap().is_empty());
 }

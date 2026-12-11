@@ -257,10 +257,11 @@ pub enum Command {
   )]
   Upgrade,
   #[command(
-    about = "List the docs and print a page as Markdown",
+    about = "Search the docs and print a page as Markdown",
     args_conflicts_with_subcommands = true,
     after_help = examples!(
       "inboxjot docs",
+      "inboxjot docs search \"verify webhook signature\"",
       "inboxjot docs read /docs/webhooks",
     ),
   )]

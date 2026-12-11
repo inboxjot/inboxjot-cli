@@ -1,7 +1,7 @@
 mod support;
 
 use serde_json::json;
-use wiremock::matchers::{method, path};
+use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, ResponseTemplate};
 
 use support::{Harness, parse_json};
@@ -14,6 +14,51 @@ async fn mount_page(harness: &Harness) {
     .respond_with(ResponseTemplate::new(200).set_body_string(PAGE))
     .mount(&harness.server)
     .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn searches_the_docs_for_an_agent() {
+  let harness = Harness::start().await;
+  Mock::given(method("GET"))
+    .and(path("/v1/docs/search"))
+    .and(query_param("query", "verify webhook signature"))
+    .and(query_param("limit", "5"))
+    .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+      "data": [{
+        "title": "Verify Signatures",
+        "section": "Webhooks",
+        "description": "Check that a request came from Inboxjot.",
+        "path": "/docs/webhooks#verify-signatures",
+        "url": "https://inboxjot.com/docs/webhooks#verify-signatures"
+      }]
+    })))
+    .mount(&harness.server)
+    .await;
+
+  let output = harness
+    .inboxjot()
+    .env("AI_AGENT", "claude-code")
+    .args(["docs", "search", "verify", "webhook", "signature"])
+    .output()
+    .unwrap();
+
+  assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+  assert_eq!(
+    parse_json(&output.stdout),
+    json!({
+      "results": [{
+        "title": "Verify Signatures",
+        "section": "Webhooks",
+        "description": "Check that a request came from Inboxjot.",
+        "path": "/docs/webhooks#verify-signatures",
+        "url": "https://inboxjot.com/docs/webhooks#verify-signatures"
+      }],
+      "next": [{
+        "command": "inboxjot docs read /docs/webhooks#verify-signatures",
+        "description": "Read the page"
+      }]
+    })
+  );
 }
 
 #[tokio::test(flavor = "multi_thread")]
