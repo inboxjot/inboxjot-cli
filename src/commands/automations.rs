@@ -47,7 +47,7 @@ pub enum AutomationsCommand {
   Inspect(AutomationArgs),
   #[command(
     about = "Turn an automation on",
-    after_help = examples!("inboxjot automations enable aut_123"),
+    after_help = examples!("inboxjot automations enable aut_123 --yes"),
   )]
   Enable(AutomationArgs),
   #[command(
@@ -102,7 +102,7 @@ async fn list(args: &ListAutomationsArgs, context: &Context) -> Result<()> {
   let api = context.api().await?.loading("Loading automations…");
   let query = ListQuery { status: args.status, query: args.query.as_deref() };
   let url = ["v1", "automations"];
-  let page = api.list(&url, &query, &args.list.to_page()).await?;
+  let page = api.list(&url, &query, &args.list.to_page(context)).await?;
 
   context.output.print_list(&page, &LIST_COLUMNS, "automations", None)
 }
@@ -124,11 +124,19 @@ async fn set_status(
   status: &str,
   context: &Context,
 ) -> Result<()> {
-  let api = context.api().await?.loading(if status == "enabled" {
+  let is_on = status == "on";
+  let api = context.api().await?.loading(if is_on {
     "Turning on the automation…"
   } else {
     "Turning off the automation…"
   });
+  if is_on {
+    let automation = api.get(&["v1", "automations", &args.id], &()).await?;
+    let name = automation.get("name").and_then(Value::as_str).unwrap_or(&args.id);
+    context.confirm(&format!(
+      "Turn on {name}? It starts sending email to contacts who match its trigger."
+    ))?;
+  }
   let url = ["v1", "automations", &args.id, "status"];
   let automation = api.post(&url, &json!({ "status": status })).await?;
 

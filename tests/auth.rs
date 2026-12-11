@@ -125,6 +125,8 @@ async fn tells_an_agent_to_log_in() {
       "status": "action_required",
       "reason": "not_logged_in",
       "message": "You are not logged in.",
+      "retryable": false,
+      "user_action_required": true,
       "next": [{ "command": "inboxjot login", "description": "Log in with the browser" }]
     })
   );

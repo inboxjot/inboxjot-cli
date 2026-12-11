@@ -40,6 +40,7 @@ http = "1.5.0"
 inboxjot = { version = "0.4", default-features = false, features = ["webhooks"] }
 crossterm = "0.29.0"
 indicatif = "0.18.6"
+is-ai-agent = "0.8.1"
 jaq-core = "3.1.2"
 jaq-json = "2.0.3"
 jaq-std = "3.0.4"

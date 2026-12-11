@@ -131,6 +131,11 @@ fn print_home(context: &Context) -> ExitCode {
 fn report(result: error::Result<()>, context: &Context) -> ExitCode {
   match result {
     Ok(()) => ExitCode::SUCCESS,
+    Err(error) if error.kind == error::Kind::Planned => {
+      context.output.print_planned(&error);
+      error.exit_code()
+    }
+    Err(error) if error.kind == error::Kind::Conflict => error.exit_code(),
     Err(error) => {
       context.output.print_error(&error);
       error.exit_code()

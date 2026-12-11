@@ -50,6 +50,13 @@ pub const SKILL_FILES: [(&str, &str); 11] = [
   ),
 ];
 
+pub fn get_reference_names() -> Vec<&'static str> {
+  SKILL_FILES
+    .iter()
+    .filter_map(|(name, _)| name.strip_prefix("references/")?.strip_suffix(".md"))
+    .collect()
+}
+
 pub fn plan(client: Client, home: &Path, url: &str) -> Result<Plan> {
   let mut plan = match client {
     Client::ClaudeCode => plan_claude_code(home, url),

@@ -145,7 +145,7 @@ pub async fn run(command: ApiKeysCommand, context: &Context) -> Result<()> {
 
 async fn list(args: &ListArgs, context: &Context) -> Result<()> {
   let api = context.api().await?.loading("Loading API keys…");
-  let page = api.list(&["v1", "api-keys"], &(), &args.to_page()).await?;
+  let page = api.list(&["v1", "api-keys"], &(), &args.to_page(context)).await?;
 
   context.output.print_list(
     &page,

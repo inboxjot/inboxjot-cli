@@ -227,7 +227,9 @@ async fn list(args: ListSegmentsArgs, context: &Context) -> Result<()> {
     query: args.query,
     ..Default::default()
   };
-  let page = api.list(&["v1", "segments"], &query, &args.page.to_page()).await?;
+  let page = api
+    .list(&["v1", "segments"], &query, &args.page.to_page(context))
+    .await?;
 
   context.output.print_list(&page, &LIST_COLUMNS, "segments", None)
 }
@@ -321,7 +323,7 @@ async fn list_members(args: ListMembersArgs, context: &Context) -> Result<()> {
   let id = resolve_segment_id(&api, &args.segment).await?;
   let query = ListSegmentMembers { query: args.query, ..Default::default() };
   let page = api
-    .list(&["v1", "segments", &id, "members"], &query, &args.page.to_page())
+    .list(&["v1", "segments", &id, "members"], &query, &args.page.to_page(context))
     .await?;
 
   context.output.print_list(&page, &MEMBER_COLUMNS, "members", None)

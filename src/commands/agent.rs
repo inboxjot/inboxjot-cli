@@ -1,4 +1,5 @@
 mod clients;
+mod instructions;
 
 use std::fs;
 use std::io::{self, ErrorKind};
@@ -11,7 +12,7 @@ use serde_json::json;
 
 use crate::context::Context;
 use crate::error::{Error, Result};
-use crate::ui::prompt::{self, Choice, MultiSelect};
+use crate::ui::prompt::{self, Choice, Confirm, MultiSelect};
 
 const DEFAULT_MCP_URL: &str = "https://mcp.inboxjot.com";
 
@@ -22,9 +23,18 @@ pub enum AgentCommand {
     after_help = examples!(
       "inboxjot agent setup",
       "inboxjot agent setup --client claude-code",
+      "inboxjot agent setup --instructions AGENTS.md",
     ),
   )]
   Setup(SetupArgs),
+  #[command(
+    about = "Print the Inboxjot skill that matches this version of the CLI",
+    after_help = examples!(
+      "inboxjot agent skill",
+      "inboxjot agent skill sending",
+    ),
+  )]
+  Skill(SkillArgs),
 }
 
 #[derive(Debug, Args)]
@@ -37,6 +47,23 @@ pub struct SetupArgs {
     help = "Set up only this client; repeat it or separate with commas"
   )]
   pub clients: Vec<Client>,
+
+  #[arg(
+    long,
+    value_name = "FILE",
+    help = "Add a short Inboxjot section to this file, such as AGENTS.md or CLAUDE.md"
+  )]
+  pub instructions: Option<PathBuf>,
+}
+
+#[derive(Debug, Args)]
+pub struct SkillArgs {
+  #[arg(
+    value_name = "REFERENCE",
+    value_parser = clap::builder::PossibleValuesParser::new(clients::get_reference_names()),
+    help = "Reference to print instead of the skill, such as sending"
+  )]
+  pub reference: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, ValueEnum, Serialize)]
@@ -139,10 +166,36 @@ struct Report<'a> {
   path: &'a Path,
 }
 
+#[derive(Serialize)]
+struct InstructionsReport {
+  outcome: Outcome,
+  path: PathBuf,
+}
+
 pub fn run(command: AgentCommand, context: &Context) -> Result<()> {
   match command {
     AgentCommand::Setup(args) => setup(args, context),
+    AgentCommand::Skill(args) => print_skill(&args, context),
   }
+}
+
+fn print_skill(args: &SkillArgs, context: &Context) -> Result<()> {
+  let name = match &args.reference {
+    Some(reference) => format!("references/{reference}.md"),
+    None => "SKILL.md".to_owned(),
+  };
+  let content = clients::SKILL_FILES
+    .iter()
+    .find(|(file, _)| *file == name)
+    .map(|(_, content)| *content)
+    .unwrap_or_default();
+
+  if context.output.prints_raw_content() {
+    return context.output.print_content(content.trim_end());
+  }
+  context
+    .output
+    .print_json(&json!({ "name": name, "content": content }))
 }
 
 fn setup(args: SetupArgs, context: &Context) -> Result<()> {
@@ -173,6 +226,27 @@ fn setup(args: SetupArgs, context: &Context) -> Result<()> {
     .collect::<Result<Vec<_>>>()?;
   let pending: Vec<&Plan> = plans.iter().filter(|plan| !plan.steps.is_empty()).collect();
 
+  if context.dry_run {
+    let changes: Vec<Report> = pending
+      .iter()
+      .map(|plan| Report {
+        client: plan.client,
+        outcome: Outcome::Configured,
+        path: &plan.path,
+      })
+      .collect();
+    let instructions = args
+      .instructions
+      .as_deref()
+      .map(|path| instructions::read_change(path).map(|change| (path, change)))
+      .transpose()?
+      .filter(|(_, change)| change.is_some())
+      .map(|(path, _)| path);
+    return Err(Error::planned(
+      json!({ "clients": changes, "instructions": instructions }),
+    ));
+  }
+
   if !pending.is_empty() {
     if context.interactive && !context.yes {
       anstream::eprintln!();
@@ -187,7 +261,35 @@ fn setup(args: SetupArgs, context: &Context) -> Result<()> {
     }
   }
 
-  print_report(&plans, &home, context)
+  let instructions = match args.instructions {
+    Some(path) => Some(write_instructions(path)?),
+    None if context.interactive && !context.yes => offer_instructions(&clients)?,
+    None => None,
+  };
+  print_report(&plans, instructions.as_ref(), &clients, &home, context)
+}
+
+fn write_instructions(path: PathBuf) -> Result<InstructionsReport> {
+  let Some(change) = instructions::read_change(&path)? else {
+    return Ok(InstructionsReport { outcome: Outcome::Unchanged, path });
+  };
+  write_file(&path, &change)?;
+  Ok(InstructionsReport { outcome: Outcome::Configured, path })
+}
+
+fn offer_instructions(clients: &[Client]) -> Result<Option<InstructionsReport>> {
+  let path = instructions::find_file(&std::env::current_dir()?, clients);
+  if instructions::read_change(&path)?.is_none() {
+    return Ok(None);
+  }
+
+  let name = path.file_name().unwrap_or_default().to_string_lossy();
+  let question = format!("Add a short Inboxjot section to {name}?");
+  anstream::eprintln!();
+  if !prompt::run(Confirm::new(question, true))? {
+    return Ok(None);
+  }
+  write_instructions(path).map(Some)
 }
 
 pub struct ToolStatus {
@@ -378,9 +480,15 @@ fn write_file(path: &Path, content: &str) -> Result<()> {
   Ok(())
 }
 
-fn print_report(plans: &[Plan], home: &Path, context: &Context) -> Result<()> {
+fn print_report(
+  plans: &[Plan],
+  instructions: Option<&InstructionsReport>,
+  clients: &[Client],
+  home: &Path,
+  context: &Context,
+) -> Result<()> {
   if context.output.is_json() {
-    let clients: Vec<Report> = plans
+    let reports: Vec<Report> = plans
       .iter()
       .map(|plan| Report {
         client: plan.client,
@@ -388,7 +496,18 @@ fn print_report(plans: &[Plan], home: &Path, context: &Context) -> Result<()> {
         path: &plan.path,
       })
       .collect();
-    return context.output.print_json(&json!({ "clients": clients }));
+    let mut report = json!({ "clients": reports });
+    if let Some(instructions) = instructions {
+      report["instructions"] = json!(instructions);
+    } else {
+      let path = instructions::find_file(Path::new("."), clients);
+      let name = path.file_name().unwrap_or_default().to_string_lossy();
+      report["next"] = json!([{
+        "command": format!("inboxjot agent setup --instructions {name}"),
+        "description": "Point this project's agent instructions at Inboxjot",
+      }]);
+    }
+    return context.output.print_json(&report);
   }
 
   for plan in plans {
@@ -408,6 +527,18 @@ fn print_report(plans: &[Plan], home: &Path, context: &Context) -> Result<()> {
       context.output.next("Run this to add the MCP server:", command);
     } else if plan.get_outcome() != Outcome::Skipped {
       clients::print_next_step(plan.client, context);
+    }
+  }
+
+  if let Some(instructions) = instructions {
+    let name = instructions.path.display();
+    match instructions.outcome {
+      Outcome::Unchanged => {
+        context.output.success(&format!("{name} already points to Inboxjot"));
+      }
+      _ => context
+        .output
+        .success(&format!("Added an Inboxjot section to {name}")),
     }
   }
 

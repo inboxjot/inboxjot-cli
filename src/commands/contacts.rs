@@ -244,7 +244,9 @@ async fn list(args: ListContactsArgs, context: &Context) -> Result<()> {
     query: args.query,
     ..Default::default()
   };
-  let page = api.list(&["v1", "contacts"], &query, &args.page.to_page()).await?;
+  let page = api
+    .list(&["v1", "contacts"], &query, &args.page.to_page(context))
+    .await?;
 
   context.output.print_list(
     &page,

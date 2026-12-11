@@ -11,14 +11,15 @@ use crate::ui::style::{SECONDARY, TITLE};
 use crate::ui::text::{Line, Span};
 
 const TOKEN_MARGIN_SECONDS: i64 = 60;
-const AGENT_VARIABLES: [&str; 4] = ["CLAUDECODE", "CODEX_SANDBOX", "GEMINI_CLI", "AGENT"];
 
 #[derive(Debug)]
 pub struct Context {
   pub output: Output,
   pub interactive: bool,
   pub yes: bool,
+  pub dry_run: bool,
   pub profile: String,
+  agent_id: Option<&'static str>,
   debug: bool,
   api_url: Option<String>,
   dashboard_url: Option<String>,
@@ -26,24 +27,34 @@ pub struct Context {
 
 impl Context {
   pub fn new(global: &GlobalArgs, argv: Vec<String>) -> Self {
-    let is_agent = is_agent();
-    let is_json = global.json || global.jq.is_some() || is_agent;
+    let detected = is_ai_agent::detect();
+    let is_agent = global.agent.unwrap_or(detected.is_some());
+    let asks_json = global.json || global.jq.is_some() || !global.fields.is_empty();
+    let is_json = asks_json || is_agent;
     let format = if is_json { Format::Json } else { Format::Text };
-    let is_agent_mode = global.non_interactive.unwrap_or(is_agent);
+    let has_structured_errors = is_agent || global.non_interactive == Some(true);
 
     let has_terminal = std::io::stdin().is_terminal() && std::io::stderr().is_terminal();
     let is_ci = std::env::var_os("CI").is_some();
     let interactive = match global.non_interactive {
       Some(true) => false,
-      Some(false) => has_terminal && !is_ci && !global.json && global.jq.is_none(),
+      Some(false) => has_terminal && !is_ci && !asks_json && !is_agent,
       None => has_terminal && !is_ci && !is_json,
     };
 
+    let output = Output::new(format, argv)
+      .with_jq(global.jq.clone())
+      .with_fields(global.fields.clone())
+      .with_agent(is_agent, has_structured_errors)
+      .with_json_request(asks_json);
+
     Self {
-      output: Output::new(format, global.jq.clone(), is_agent_mode, argv),
+      output,
       interactive,
       yes: global.yes,
+      dry_run: global.dry_run,
       profile: global.profile.clone(),
+      agent_id: detected.filter(|_| is_agent).map(|agent| agent.id.as_str()),
       debug: global.debug,
       api_url: global.api_url.clone(),
       dashboard_url: global.dashboard_url.clone(),
@@ -112,7 +123,9 @@ impl Context {
   fn build_api(&self, token: String) -> Result<Api> {
     Ok(
       Api::new(&self.get_api_url()?, token, self.debug)?
-        .allow_loading(self.output.shows_loading()),
+        .allow_loading(self.output.shows_loading())
+        .with_agent(self.agent_id)
+        .with_dry_run(self.dry_run),
     )
   }
 
@@ -138,7 +151,7 @@ impl Context {
   }
 
   pub fn confirm(&self, question: &str) -> Result<()> {
-    if self.yes {
+    if self.yes || self.dry_run {
       return Ok(());
     }
 
@@ -151,7 +164,7 @@ impl Context {
   }
 
   pub fn confirm_delete(&self, question: &str, consequence: &str) -> Result<()> {
-    if self.yes {
+    if self.yes || self.dry_run {
       return Ok(());
     }
 
@@ -173,7 +186,7 @@ impl Context {
   }
 
   pub fn proceed(&self, question: &str) -> Result<()> {
-    if self.yes {
+    if self.yes || self.dry_run {
       return Ok(());
     }
 
@@ -201,7 +214,7 @@ impl Context {
     mismatch: &str,
     consequence: &str,
   ) -> Result<()> {
-    if self.yes {
+    if self.yes || self.dry_run {
       return Ok(());
     }
 
@@ -224,16 +237,12 @@ impl Context {
   }
 
   fn get_confirmation_error(&self, question: &str) -> Error {
-    let message = format!("{question} Add --yes to confirm.");
-    Error::usage("confirmation_required", message).with_next(
-      self.output.get_command_with(&["--yes"]),
-      "Run the command again after the user approves it",
-    )
+    let message = if self.output.is_agent() {
+      format!("{question} Ask the user before you run it with --yes.")
+    } else {
+      format!("{question} Add --yes to confirm.")
+    };
+    Error::confirmation_required(message)
+      .with_next(self.output.get_command_with(&["--yes"]), "Run after the user agrees")
   }
-}
-
-fn is_agent() -> bool {
-  AGENT_VARIABLES
-    .iter()
-    .any(|name| std::env::var(name).is_ok_and(|value| !value.is_empty() && value != "0"))
 }

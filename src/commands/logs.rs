@@ -155,7 +155,7 @@ pub async fn run(args: LogsArgs, context: &Context) -> Result<()> {
     Some(LogsCommand::Tail(args)) => tail(&args.filters, args.timeout, context).await,
     None if args.follow => tail(&args.filters, args.timeout, context).await,
     None => {
-      let page = ListArgs { limit: 50, all: false, after: None, before: None };
+      let page = ListArgs { limit: None, all: false, after: None, before: None };
       let list_args = ListLogsArgs { filters: args.filters, list: page };
       list(&list_args, context).await
     }
@@ -165,7 +165,7 @@ pub async fn run(args: LogsArgs, context: &Context) -> Result<()> {
 async fn list(args: &ListLogsArgs, context: &Context) -> Result<()> {
   let api = context.api().await?.loading("Loading logs…");
   let query = LogQuery::new(&args.filters);
-  let page = api.list(&["v1", "logs"], &query, &args.list.to_page()).await?;
+  let page = api.list(&["v1", "logs"], &query, &args.list.to_page(context)).await?;
 
   context.output.print_list(&page, &LIST_COLUMNS, "requests", None)
 }

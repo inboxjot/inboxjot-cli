@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use semver::Version;
 use serde::Serialize;
+use serde_json::json;
 
 use crate::context::Context;
 use crate::error::{Error, Result};
@@ -102,6 +103,9 @@ fn run_package_manager(command: &[&str], context: &Context) -> Result<()> {
   let [program, args @ ..] = command else {
     return Ok(());
   };
+  if context.dry_run {
+    return Err(Error::planned(json!({ "run": text })));
+  }
   let path = which::which(program).map_err(|_| {
     Error::failed("package_manager_not_found", format!("Could not find {program}."))
       .with_next(text.clone(), "Run the upgrade by hand")

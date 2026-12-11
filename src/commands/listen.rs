@@ -12,6 +12,7 @@ use sha2::Sha256;
 
 use super::stream::{Event, EventStream, EventType, Item, run_until_stopped};
 use crate::api::CLI_USER_AGENT;
+use crate::commands::messages::mark_untrusted;
 use crate::context::Context;
 use crate::credentials::{get_config_dir, write_private_file};
 use crate::error::{Error, Result};
@@ -91,11 +92,19 @@ pub async fn run(args: ListenArgs, context: &Context) -> Result<()> {
             None => None,
           };
           if context.output.is_json() {
-            let _ = context.output.print_json_line(&event.payload);
+            let mut payload = event.payload.clone();
+            if context.output.is_agent()
+              && event.get_kind().is_inbound()
+              && let Some(data) = payload.get_mut("data")
+            {
+              mark_untrusted(data);
+            }
+            let _ = context.output.print_json_line(&payload);
           } else {
             feed.push(render_event(&event, delivery.as_ref(), context), true);
           }
         }
+        Item::Lost { .. } | Item::Reconnected if context.output.is_agent() => {}
         Item::Lost { retry_in } => {
           let note = format!("Lost connection. Retrying in {}s…", retry_in.as_secs());
           feed.push(vec![render_note(Mark::Warning, &note)], false);

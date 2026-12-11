@@ -262,7 +262,9 @@ async fn upload_image(
 async fn list(args: &ListImagesArgs, context: &Context) -> Result<()> {
   let api = context.api().await?.loading("Loading images…");
   let query = ListImages { query: args.query.clone(), ..Default::default() };
-  let page = api.list(&["v1", "images"], &query, &args.list.to_page()).await?;
+  let page = api
+    .list(&["v1", "images"], &query, &args.list.to_page(context))
+    .await?;
 
   context.output.print_list(&page, &LIST_COLUMNS, "images", None)
 }
