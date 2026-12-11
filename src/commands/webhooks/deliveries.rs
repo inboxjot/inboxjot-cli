@@ -93,7 +93,7 @@ async fn list(args: &ListDeliveriesArgs, context: &Context) -> Result<()> {
   let api = context.api().await?.loading("Loading deliveries…");
   let query = json!({ "endpoint_id": args.endpoint, "outcome": args.status });
   let segments = ["v1", "webhook-deliveries"];
-  let page = api.list(&segments, &query, &args.list.to_page()).await?;
+  let page = api.list(&segments, &query, &args.list.to_page(context)).await?;
 
   context.output.print_list(&page, &LIST_COLUMNS, "deliveries", None)
 }

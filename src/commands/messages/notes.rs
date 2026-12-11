@@ -90,7 +90,7 @@ pub async fn run(command: NotesCommand, context: &Context) -> Result<()> {
 async fn list(args: &ListNotesArgs, context: &Context) -> Result<()> {
   let api = context.api().await?.loading("Loading notes…");
   let segments = ["v1", "messages", &args.message.id, "notes"];
-  let page = api.list(&segments, &(), &args.page.to_page()).await?;
+  let page = api.list(&segments, &(), &args.page.to_page(context)).await?;
 
   context.output.print_list(&page, &LIST_COLUMNS, "notes", None)
 }

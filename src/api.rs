@@ -21,6 +21,7 @@ use crate::ui::text::{Line, Span};
 pub const DEFAULT_API_URL: &str = "https://api.inboxjot.com";
 pub const CLI_USER_AGENT: &str = concat!("inboxjot-cli/", env!("CARGO_PKG_VERSION"));
 
+pub const AGENT_HEADER: &str = "x-inboxjot-agent";
 pub const TIMEOUT: Duration = Duration::from_secs(60);
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const UPLOAD_CHUNK: usize = 64 * 1024;
@@ -44,6 +45,8 @@ pub struct Api {
   notify: bool,
   allows_loading: bool,
   loading: Option<String>,
+  agent: Option<&'static str>,
+  dry_run: bool,
 }
 
 #[derive(Debug)]
@@ -99,7 +102,19 @@ impl Api {
       notify,
       allows_loading: false,
       loading: None,
+      agent: None,
+      dry_run: false,
     })
+  }
+
+  pub fn with_agent(mut self, agent: Option<&'static str>) -> Self {
+    self.agent = agent;
+    self
+  }
+
+  pub fn with_dry_run(mut self, dry_run: bool) -> Self {
+    self.dry_run = dry_run;
+    self
   }
 
   pub fn allow_loading(mut self, allowed: bool) -> Self {
@@ -260,6 +275,14 @@ impl Api {
     body: Option<Vec<u8>>,
   ) -> Result<RawResponse> {
     let is_read = method == Method::GET;
+    if self.dry_run && !is_read {
+      return Err(Error::planned(describe_request(
+        &method,
+        &url,
+        query,
+        body.as_deref(),
+      )));
+    }
     let has_key = headers.contains_key("idempotency-key");
     let idempotency_key =
       (!is_read && !has_key).then(|| uuid::Uuid::new_v4().to_string());
@@ -276,6 +299,10 @@ impl Api {
 
       if let Some(key) = &idempotency_key {
         request = request.header("idempotency-key", key);
+      }
+
+      if let Some(agent) = self.agent {
+        request = request.header(AGENT_HEADER, agent);
       }
 
       if let Some(body) = &body {
@@ -414,6 +441,30 @@ impl Api {
   }
 }
 
+fn describe_request(
+  method: &Method,
+  url: &Url,
+  query: &[(String, String)],
+  body: Option<&[u8]>,
+) -> Value {
+  let mut path = url.path().to_owned();
+  let pairs: Vec<String> = url
+    .query_pairs()
+    .map(|(key, value)| (key.into_owned(), value.into_owned()))
+    .chain(query.iter().cloned())
+    .map(|(key, value)| format!("{key}={value}"))
+    .collect();
+  if !pairs.is_empty() {
+    path = format!("{path}?{}", pairs.join("&"));
+  }
+  let body = body.map(|bytes| {
+    serde_json::from_slice(bytes)
+      .unwrap_or_else(|_| serde_json::json!({ "bytes": bytes.len() }))
+  });
+
+  serde_json::json!({ "method": method.as_str(), "path": path, "body": body })
+}
+
 fn get_missing_link_error() -> Error {
   Error::failed("missing_download_link", "The API answered without a download link.")
 }
@@ -431,12 +482,17 @@ pub fn read_api_error(status: StatusCode, body: &[u8]) -> Error {
     } else {
       text
     };
-    return Error::new(kind, "unknown_error", message);
+    let mut error = Error::new(kind, "unknown_error", message);
+    error.retryable = status == StatusCode::TOO_MANY_REQUESTS || status.is_server_error();
+    return error;
   };
 
   let mut error = Error::new(kind, parsed.name, parsed.message);
   error.details = parsed.errors;
   error.request_id = parsed.request_id;
+  error.retryable = status == StatusCode::TOO_MANY_REQUESTS
+    || status.is_server_error()
+    || error.has_name(ErrorName::ConcurrentIdempotentRequests);
   if status == StatusCode::UNAUTHORIZED {
     error = error.explain_lost_login();
   }

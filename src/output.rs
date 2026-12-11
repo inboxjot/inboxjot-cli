@@ -29,6 +29,8 @@ const LABEL_WIDTH: usize = 16;
 const COLUMN_GAP: usize = 3;
 const PROGRESS_STEPS: u64 = 1_000;
 const RELATIVE_LIMIT_SECONDS: i64 = 7 * 24 * 60 * 60;
+const BODY_LIMIT: usize = 4_000;
+const BODY_FIELDS: [&str; 2] = ["html", "text"];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -63,10 +65,13 @@ pub const fn status_column(label: &'static str, path: &'static str) -> Column {
 pub struct Output {
   format: Format,
   jq: Option<String>,
+  fields: Vec<String>,
   stdout_tty: bool,
   rich: bool,
   guidance: bool,
   agent: bool,
+  structured_errors: bool,
+  asks_json: bool,
   argv: Vec<String>,
 }
 
@@ -75,6 +80,8 @@ struct AgentOutcome<'a> {
   status: &'static str,
   reason: &'a str,
   message: &'a str,
+  retryable: bool,
+  user_action_required: bool,
   next: &'a [Next],
   #[serde(skip_serializing_if = "<[_]>::is_empty")]
   errors: &'a [ErrorItem],
@@ -169,28 +176,64 @@ impl Spinner {
 }
 
 impl Output {
-  pub fn new(format: Format, jq: Option<String>, agent: bool, argv: Vec<String>) -> Self {
+  pub fn new(format: Format, argv: Vec<String>) -> Self {
     let is_dumb = std::env::var("TERM").is_ok_and(|term| term == "dumb");
     let guidance = std::env::var("INBOXJOT_GUIDANCE").map_or(true, |value| value != "0");
 
     let rich = std::io::stderr().is_terminal() && !is_dumb;
     Self {
       format,
-      jq,
+      jq: None,
+      fields: Vec::new(),
       stdout_tty: std::io::stdout().is_terminal(),
       rich,
       guidance,
-      agent,
+      agent: false,
+      structured_errors: false,
+      asks_json: format == Format::Json,
       argv,
     }
+  }
+
+  pub fn with_jq(mut self, jq: Option<String>) -> Self {
+    self.jq = jq;
+    self
+  }
+
+  pub fn with_fields(mut self, fields: Vec<String>) -> Self {
+    self.fields = fields
+      .into_iter()
+      .map(|field| field.trim().to_owned())
+      .filter(|field| !field.is_empty())
+      .collect();
+    self
+  }
+
+  pub fn with_agent(mut self, agent: bool, structured_errors: bool) -> Self {
+    self.agent = agent;
+    self.structured_errors = structured_errors;
+    self
+  }
+
+  pub fn with_json_request(mut self, asks_json: bool) -> Self {
+    self.asks_json = asks_json;
+    self
+  }
+
+  pub fn prints_raw_content(&self) -> bool {
+    !self.asks_json
   }
 
   pub fn is_json(&self) -> bool {
     self.format == Format::Json
   }
 
+  pub fn is_agent(&self) -> bool {
+    self.agent
+  }
+
   pub fn has_structured_errors(&self) -> bool {
-    self.agent || self.is_json()
+    self.structured_errors || self.is_json()
   }
 
   pub fn is_rich(&self) -> bool {
@@ -198,7 +241,7 @@ impl Output {
   }
 
   pub fn shows_loading(&self) -> bool {
-    self.is_rich() && !self.agent
+    self.is_rich() && !self.structured_errors
   }
 
   pub fn begin(&self) {
@@ -227,6 +270,8 @@ impl Output {
   }
 
   pub fn print_json(&self, value: &Value) -> Result<()> {
+    let selected = select_fields(value, &self.fields)?;
+    let value = selected.as_ref();
     if let Some(filter) = &self.jq {
       for line in jq::run_filter(filter, value)? {
         if self.stdout_tty {
@@ -238,11 +283,15 @@ impl Output {
       return Ok(());
     }
 
+    if self.agent {
+      return self.write_json(&serde_json::to_string(value)?);
+    }
     self.write_json(&serde_json::to_string_pretty(value)?)
   }
 
   pub fn print_json_line(&self, value: &Value) -> Result<()> {
-    self.write_json(&serde_json::to_string(value)?)
+    let selected = select_fields(value, &self.fields)?;
+    self.write_json(&serde_json::to_string(selected.as_ref())?)
   }
 
   fn write_json(&self, text: &str) -> Result<()> {
@@ -272,7 +321,7 @@ impl Output {
     empty_next: Option<(&str, &str)>,
   ) -> Result<()> {
     if self.is_json() {
-      return self.print_json(page);
+      return self.print_page_json(page);
     }
 
     let rows = page
@@ -327,6 +376,50 @@ impl Output {
     }
 
     Ok(())
+  }
+
+  fn print_page_json(&self, page: &Value) -> Result<()> {
+    let cursor = page.get("next_cursor").and_then(Value::as_str);
+    let (true, Some(cursor), Value::Object(fields)) = (self.agent, cursor, page) else {
+      return self.print_json(page);
+    };
+
+    let next = [Next {
+      command: self.get_command_with(&["--after", cursor]),
+      description: "Next page",
+    }];
+    let mut page = fields.clone();
+    page.insert("next".to_owned(), serde_json::to_value(next)?);
+    self.print_json(&Value::Object(page))
+  }
+
+  pub fn shorten_bodies(&self, value: &mut Value, full: bool) {
+    if !self.agent || full {
+      return;
+    }
+    let mut cut = Vec::new();
+    shorten_fields(value, &mut cut);
+    if let Some(untrusted) = value.get_mut("untrusted") {
+      shorten_fields(untrusted, &mut cut);
+    }
+    let Value::Object(fields) = value else {
+      return;
+    };
+    if cut.is_empty() {
+      return;
+    }
+
+    let hint = format!(
+      "Cut {} at {} characters. Run the command with --full for the whole body.",
+      cut.join(" and "),
+      format_count(BODY_LIMIT as u64)
+    );
+    let next = Next {
+      command: self.get_command_with(&["--full"]),
+      description: "Print the whole body",
+    };
+    fields.insert("hint".to_owned(), json!(hint));
+    fields.insert("next".to_owned(), json!([next]));
   }
 
   pub fn print_detail(&self, value: &Value, rows: &[Column]) -> Result<()> {
@@ -605,12 +698,60 @@ impl Output {
     }
   }
 
+  pub fn print_planned(&self, error: &Error) {
+    let request = error.planned.clone().unwrap_or_default();
+    if self.has_structured_errors() {
+      let outcome = json!({ "status": "planned", "request": request });
+      let text = if self.agent {
+        serde_json::to_string(&outcome)
+      } else {
+        serde_json::to_string_pretty(&outcome)
+      };
+      anstream::println!("{}", text.unwrap_or_default());
+      return;
+    }
+
+    if self.rich {
+      self.eprint_marked(Mark::Warning, "Dry run. Nothing was changed.");
+    } else {
+      anstream::eprintln!("Dry run. Nothing was changed.");
+    }
+    let Some(method) = request.get("method").and_then(Value::as_str) else {
+      let text = serde_json::to_string_pretty(&request).unwrap_or_default();
+      anstream::println!("{}", clean(&text));
+      return;
+    };
+
+    let path = get_text(&request, "path");
+    if self.rich {
+      anstream::eprintln!(
+        "{}",
+        Line::new(vec![
+          Span::raw("    "),
+          Span::styled(format!("{method} {path}"), BOLD)
+        ])
+      );
+    } else {
+      anstream::eprintln!("  {method} {path}");
+    }
+    if let Some(body) = request.get("body").filter(|body| !body.is_null()) {
+      let text = serde_json::to_string_pretty(body).unwrap_or_default();
+      anstream::println!("{}", clean(&text));
+    }
+  }
+
   pub fn print_error(&self, error: &Error) {
-    if self.agent {
+    if self.structured_errors {
+      let message = match &error.reason {
+        Some(reason) => Cow::Owned(format!("{} {reason}", error.message)),
+        None => Cow::Borrowed(error.message.as_str()),
+      };
       let outcome = AgentOutcome {
         status: if error.is_action_required() { "action_required" } else { "error" },
         reason: &error.name,
-        message: &error.message,
+        message: &message,
+        retryable: error.retryable,
+        user_action_required: error.is_user_action_required(),
         next: error.next.as_slice(),
         errors: &error.details,
         request_id: error.request_id.as_deref(),
@@ -797,7 +938,118 @@ impl Output {
     }
 
     words.extend(extra);
-    shlex::try_join(words).unwrap_or_default()
+    shlex::try_join(remove_secrets(&words)).unwrap_or_default()
+  }
+}
+
+const SECRET_PREFIXES: [&str; 5] =
+  ["ibx_", "whsec_", "oauth_at_", "oauth_rt_", "Bearer "];
+
+fn is_secret(word: &str) -> bool {
+  let value = word.split_once('=').filter(|(flag, _)| flag.starts_with("--"));
+  let value = value.map_or(word, |(_, value)| value);
+  let value = value.split_once(':').map_or(value, |(_, value)| value.trim_start());
+  SECRET_PREFIXES.iter().any(|prefix| value.starts_with(prefix))
+    || word.to_ascii_lowercase().starts_with("authorization:")
+}
+
+fn remove_secrets<'a>(words: &[&'a str]) -> Vec<&'a str> {
+  let mut kept: Vec<&str> = Vec::with_capacity(words.len());
+  for word in words {
+    if !is_secret(word) {
+      kept.push(word);
+      continue;
+    }
+    let follows_flag = kept.last().is_some_and(|last| last.starts_with('-'));
+    if follows_flag && !word.starts_with('-') {
+      kept.pop();
+    }
+  }
+  kept
+}
+
+fn select_fields<'a>(value: &'a Value, fields: &[String]) -> Result<Cow<'a, Value>> {
+  if fields.is_empty() {
+    return Ok(Cow::Borrowed(value));
+  }
+
+  let records: Vec<&Value> = match value {
+    Value::Object(object) => match object.get("data") {
+      Some(Value::Array(rows)) => rows.iter().collect(),
+      _ => vec![value],
+    },
+    Value::Array(rows) => rows.iter().collect(),
+    _ => return Ok(Cow::Borrowed(value)),
+  };
+  let is_known =
+    |field: &String| records.iter().any(|row| get_path(row, field).is_some());
+  if !records.is_empty() && !fields.iter().any(is_known) {
+    let available = records
+      .first()
+      .and_then(|row| row.as_object())
+      .map(|row| row.keys().cloned().collect::<Vec<_>>().join(", "))
+      .unwrap_or_default();
+    return Err(
+      Error::usage(
+        "unknown_field",
+        format!("None of the fields {} exist here.", fields.join(", ")),
+      )
+      .with_reason(format!("Fields you can pick: {available}.")),
+    );
+  }
+
+  let pick = |row: &Value| {
+    let mut picked = Value::Object(serde_json::Map::new());
+    for field in fields {
+      if let Some(found) = get_path(row, field) {
+        set_path(&mut picked, field, found.clone());
+      }
+    }
+    picked
+  };
+  let selected = match value {
+    Value::Array(rows) => Value::Array(rows.iter().map(pick).collect()),
+    Value::Object(object) => match object.get("data") {
+      Some(Value::Array(rows)) => {
+        let mut page = object.clone();
+        page.insert("data".to_owned(), Value::Array(rows.iter().map(pick).collect()));
+        Value::Object(page)
+      }
+      _ => pick(value),
+    },
+    _ => value.clone(),
+  };
+  Ok(Cow::Owned(selected))
+}
+
+fn shorten_fields(value: &mut Value, cut: &mut Vec<&'static str>) {
+  for name in BODY_FIELDS {
+    let Some(Value::String(text)) = value.get_mut(name) else {
+      continue;
+    };
+    let Some((end, _)) = text.char_indices().nth(BODY_LIMIT) else {
+      continue;
+    };
+    text.truncate(end);
+    text.push('…');
+    cut.push(name);
+  }
+}
+
+fn set_path(target: &mut Value, path: &str, value: Value) {
+  let mut keys = path.split('.').peekable();
+  let mut current = target;
+  while let Some(key) = keys.next() {
+    let Value::Object(object) = current else {
+      return;
+    };
+    if keys.peek().is_none() {
+      object.insert(key.to_owned(), value);
+      return;
+    }
+    current = object
+      .entry(key.to_owned())
+      .or_insert_with(|| Value::Object(serde_json::Map::new()));
   }
 }
 

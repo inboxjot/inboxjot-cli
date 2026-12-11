@@ -37,9 +37,6 @@ pub struct ImportArgs {
   )]
   pub segment: Option<String>,
 
-  #[arg(long, help = "Print how the columns map to contact fields and stop")]
-  pub dry_run: bool,
-
   #[arg(
     long,
     default_value = "10m",
@@ -85,7 +82,7 @@ pub async fn run(args: ImportArgs, context: &Context) -> Result<()> {
   let text = String::from_utf8_lossy(&bytes);
   let headers = read_header(&text);
 
-  if args.dry_run {
+  if context.dry_run {
     let mapping = map_columns(&headers, None);
     return print_mapping(&mapping, context);
   }

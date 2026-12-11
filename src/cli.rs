@@ -3,10 +3,11 @@ use clap::{Args, Parser, Subcommand};
 
 use crate::api::Page;
 use crate::commands::{
-  agent, api, api_keys, auth, automations, brands, campaigns, completion, contacts,
+  agent, api, api_keys, auth, automations, brands, campaigns, completion, contacts, docs,
   domains, emails, events, help, images, inboxes, init, listen, logs, messages, open,
   segments, stats, suppressions, templates, topics, trigger, webhooks,
 };
+use crate::context::Context;
 
 const STYLES: Styles = Styles::styled()
   .header(AnsiColor::Magenta.on_default().bold())
@@ -47,6 +48,16 @@ pub struct GlobalArgs {
   pub jq: Option<String>,
 
   #[arg(
+    id = "select_fields",
+    long = "fields",
+    global = true,
+    value_name = "FIELDS",
+    value_delimiter = ',',
+    help = "Print only these JSON fields, separated by commas, such as id,status"
+  )]
+  pub fields: Vec<String>,
+
+  #[arg(
     long,
     global = true,
     env = "INBOXJOT_PROFILE",
@@ -74,6 +85,24 @@ pub struct GlobalArgs {
     help = "Never prompt; missing input fails and names the option"
   )]
   pub non_interactive: Option<bool>,
+
+  #[arg(
+    long,
+    global = true,
+    value_name = "BOOL",
+    num_args = 0..=1,
+    require_equals = true,
+    default_missing_value = "true",
+    help = "Print compact JSON for an AI agent; on by default when an agent runs the CLI"
+  )]
+  pub agent: Option<bool>,
+
+  #[arg(
+    long,
+    global = true,
+    help = "Print the change a command would make and change nothing"
+  )]
+  pub dry_run: bool,
 
   #[arg(long, global = true, help = "Print without color")]
   pub no_color: bool,
@@ -227,6 +256,15 @@ pub enum Command {
     after_help = examples!("inboxjot upgrade"),
   )]
   Upgrade,
+  #[command(
+    about = "List the docs and print a page as Markdown",
+    args_conflicts_with_subcommands = true,
+    after_help = examples!(
+      "inboxjot docs",
+      "inboxjot docs read /docs/webhooks",
+    ),
+  )]
+  Docs(docs::DocsArgs),
   #[command(subcommand, about = "Connect AI coding agents to Inboxjot")]
   Agent(agent::AgentCommand),
   #[command(
@@ -244,16 +282,21 @@ pub enum Command {
   Help(help::HelpArgs),
 }
 
+#[derive(Clone, Copy, Debug, Args)]
+pub struct BodyArgs {
+  #[arg(long, help = "Print long HTML and text bodies in full for an AI agent")]
+  pub full: bool,
+}
+
 #[derive(Clone, Debug, Args)]
 pub struct ListArgs {
   #[arg(
     short = 'n',
     long,
-    default_value_t = 50,
     value_parser = clap::value_parser!(u32).range(1..),
-    help = "Show at most this many rows"
+    help = "Show at most this many rows; 50 by default, 20 for an AI agent"
   )]
-  pub limit: u32,
+  pub limit: Option<u32>,
 
   #[arg(long, help = "Show every row, one page after another")]
   pub all: bool,
@@ -271,9 +314,10 @@ pub struct ListArgs {
 }
 
 impl ListArgs {
-  pub fn to_page(&self) -> Page {
+  pub fn to_page(&self, context: &Context) -> Page {
+    let default_limit = if context.output.is_agent() { 20 } else { 50 };
     Page {
-      limit: self.limit as usize,
+      limit: self.limit.unwrap_or(default_limit) as usize,
       all: self.all,
       after: self.after.clone(),
       before: self.before.clone(),

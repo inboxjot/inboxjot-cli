@@ -7,6 +7,7 @@ pub mod brands;
 pub mod campaigns;
 pub mod completion;
 pub mod contacts;
+pub mod docs;
 pub mod doctor;
 pub mod domains;
 pub mod emails;
@@ -31,9 +32,16 @@ pub mod webhooks;
 
 use crate::cli::Command;
 use crate::context::Context;
-use crate::error::Result;
+use crate::error::{Error, Result};
 
 pub async fn run(command: Command, context: &Context) -> Result<()> {
+  if context.dry_run && matches!(command, Command::Login(_) | Command::Logout) {
+    return Err(Error::usage(
+      "dry_run_unsupported",
+      "Logging in and out has no dry run. Run the command without --dry-run.",
+    ));
+  }
+
   match command {
     Command::Login(args) => auth::login(args, context).await,
     Command::Logout => auth::logout(context).await,
@@ -64,6 +72,7 @@ pub async fn run(command: Command, context: &Context) -> Result<()> {
     Command::Api(args) => api::run(args, context).await,
     Command::Doctor => doctor::run(context).await,
     Command::Upgrade => upgrade::run(context).await,
+    Command::Docs(args) => docs::run(args, context).await,
     Command::Agent(command) => agent::run(command, context),
     Command::Completion(args) => completion::run(&args),
     Command::Help(args) => help::run(&args, context),

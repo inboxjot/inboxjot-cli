@@ -24,16 +24,12 @@ impl Harness {
 
   pub fn inboxjot(&self) -> Command {
     let mut command = Command::new(assert_cmd::cargo::cargo_bin!("inboxjot"));
-    for name in [
-      "CLAUDECODE",
-      "CODEX_SANDBOX",
-      "GEMINI_CLI",
-      "AGENT",
-      "CI",
-      "INBOXJOT_PROFILE",
-      "INBOXJOT_DASHBOARD_URL",
-      "INBOXJOT_MANAGED_BY_NPM",
-    ] {
+    for name in is_ai_agent::detection_env_vars() {
+      command.env_remove(name);
+    }
+    for name in
+      ["CI", "INBOXJOT_PROFILE", "INBOXJOT_DASHBOARD_URL", "INBOXJOT_MANAGED_BY_NPM"]
+    {
       command.env_remove(name);
     }
 

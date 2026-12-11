@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use inboxjot::ErrorName;
 use serde::de::IntoDeserializer;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -15,6 +16,8 @@ pub enum Kind {
   Usage,
   Auth,
   Canceled,
+  Planned,
+  Conflict,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -30,6 +33,9 @@ pub struct ErrorBody {
   pub details: Vec<ErrorItem>,
   pub request_id: Option<String>,
   pub next: Vec<Next>,
+  pub retryable: bool,
+  pub needs_user: bool,
+  pub planned: Option<Value>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -58,6 +64,9 @@ impl Error {
       details: Vec::new(),
       request_id: None,
       next: Vec::new(),
+      retryable: false,
+      needs_user: false,
+      planned: None,
     }))
   }
 
@@ -69,12 +78,28 @@ impl Error {
     Self::new(Kind::Usage, name, message)
   }
 
+  pub fn conflict(message: impl Into<String>) -> Self {
+    Self::new(Kind::Conflict, "conflict", message)
+  }
+
   pub fn auth(name: impl Into<Cow<'static, str>>, message: impl Into<String>) -> Self {
     Self::new(Kind::Auth, name, message)
   }
 
   pub fn canceled() -> Self {
     Self::new(Kind::Canceled, "canceled", "Canceled.")
+  }
+
+  pub fn planned(request: Value) -> Self {
+    let mut error = Self::new(Kind::Planned, "planned", "Dry run. Nothing was changed.");
+    error.planned = Some(request);
+    error
+  }
+
+  pub fn confirmation_required(message: impl Into<String>) -> Self {
+    let mut error = Self::usage("confirmation_required", message);
+    error.needs_user = true;
+    error
   }
 
   pub fn not_logged_in() -> Self {
@@ -123,10 +148,15 @@ impl Error {
     matches!(self.kind, Kind::Usage | Kind::Auth)
   }
 
+  pub fn is_user_action_required(&self) -> bool {
+    self.needs_user || self.kind == Kind::Auth
+  }
+
   pub fn exit_code(&self) -> ExitCode {
     match self.kind {
+      Kind::Planned => ExitCode::SUCCESS,
       Kind::Failed | Kind::Quiet => ExitCode::from(1),
-      Kind::Usage => ExitCode::from(2),
+      Kind::Usage | Kind::Conflict => ExitCode::from(2),
       Kind::Auth => ExitCode::from(3),
       Kind::Canceled => ExitCode::from(130),
     }
@@ -160,6 +190,7 @@ impl From<reqwest::Error> for Error {
         )
       })
       .unwrap_or_else(|| "the Inboxjot API".to_owned());
+    let is_retryable = error.is_timeout() || error.is_connect();
     let reason = if error.is_timeout() {
       format!("The request timed out after {}s.", crate::api::TIMEOUT.as_secs())
     } else if error.is_connect() && format!("{error:?}").contains("dns error") {
@@ -170,9 +201,11 @@ impl From<reqwest::Error> for Error {
       format!("The request failed: {error}")
     };
 
-    Self::failed("network_error", format!("Can't reach {host}"))
+    let mut network_error = Self::failed("network_error", format!("Can't reach {host}"))
       .with_reason(reason)
-      .with_next("inboxjot doctor", "Check the setup and the connection")
+      .with_next("inboxjot doctor", "Check the setup and the connection");
+    network_error.retryable = is_retryable;
+    network_error
   }
 }
 

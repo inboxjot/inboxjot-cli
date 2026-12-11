@@ -5,11 +5,21 @@ use clap::{Args, Subcommand};
 use inboxjot::{CreateTemplate, ListTemplates, UpdateTemplate};
 use serde::Serialize;
 use serde_json::{Value, json};
+use unicode_width::UnicodeWidthStr;
 
-use crate::cli::ListArgs;
+use crate::cli::{BodyArgs, ListArgs};
 use crate::context::Context;
 use crate::error::{Error, Result};
 use crate::output::{Column, column};
+use crate::ui::mark::Mark;
+use crate::ui::style::SECONDARY;
+use crate::ui::text::{Line, Span};
+
+mod folder;
+mod pull;
+mod push;
+
+type Outcome<'a> = (Mark, &'a str, String);
 
 const LIST_COLUMNS: [Column; 5] = [
   column("ID", "id"),
@@ -51,7 +61,7 @@ pub enum TemplatesCommand {
     about = "Show a template",
     after_help = examples!("inboxjot templates inspect tpl_06d2mfk8r5cx3nd8vt1qa"),
   )]
-  Inspect(TemplateArgs),
+  Inspect(InspectArgs),
   #[command(
     about = "Create a template",
     after_help = examples!("inboxjot templates create --name Welcome --subject \"Welcome to Acme\" --html-file welcome.html"),
@@ -75,6 +85,23 @@ pub enum TemplatesCommand {
     after_help = examples!("inboxjot templates publish tpl_06d2mfk8r5cx3nd8vt1qa"),
   )]
   Publish(TemplateArgs),
+  #[command(
+    about = "Write custom HTML templates to inboxjot/templates",
+    after_help = examples!(
+      "inboxjot templates pull",
+      "inboxjot templates pull welcome-email --force",
+    ),
+  )]
+  Pull(pull::PullArgs),
+  #[command(
+    about = "Save local template changes as drafts in Inboxjot",
+    after_help = examples!(
+      "inboxjot templates push",
+      "inboxjot templates push welcome-email --publish",
+      "inboxjot templates push --dry-run",
+    ),
+  )]
+  Push(push::PushArgs),
   #[command(subcommand, about = "List and restore saved versions of a template")]
   Versions(VersionsCommand),
   #[command(
@@ -116,6 +143,18 @@ pub struct TemplateArgs {
     help = "Template ID, such as tpl_06d2mfk8r5cx3nd8vt1qa"
   )]
   pub template: String,
+}
+
+#[derive(Debug, Args)]
+pub struct InspectArgs {
+  #[arg(
+    value_name = "TEMPLATE",
+    help = "Template ID, such as tpl_06d2mfk8r5cx3nd8vt1qa"
+  )]
+  pub template: String,
+
+  #[command(flatten)]
+  pub body: BodyArgs,
 }
 
 #[derive(Debug, Args)]
@@ -214,6 +253,8 @@ pub async fn run(command: TemplatesCommand, context: &Context) -> Result<()> {
     TemplatesCommand::Update(args) => update(args, context).await,
     TemplatesCommand::Preview(args) => preview(&args, context).await,
     TemplatesCommand::Publish(args) => publish(&args, context).await,
+    TemplatesCommand::Pull(args) => pull::run(&args, context).await,
+    TemplatesCommand::Push(args) => push::run(&args, context).await,
     TemplatesCommand::Versions(VersionsCommand::List(args)) => {
       list_versions("templates", &args.template, &args.list, context).await
     }
@@ -229,14 +270,17 @@ pub async fn run(command: TemplatesCommand, context: &Context) -> Result<()> {
 async fn list(args: &ListTemplatesArgs, context: &Context) -> Result<()> {
   let api = context.api().await?.loading("Loading templates…");
   let query = ListTemplates { query: args.query.clone(), ..Default::default() };
-  let page = api.list(&["v1", "templates"], &query, &args.list.to_page()).await?;
+  let page = api
+    .list(&["v1", "templates"], &query, &args.list.to_page(context))
+    .await?;
 
   context.output.print_list(&page, &LIST_COLUMNS, "templates", None)
 }
 
-async fn inspect(args: &TemplateArgs, context: &Context) -> Result<()> {
+async fn inspect(args: &InspectArgs, context: &Context) -> Result<()> {
   let api = context.api().await?.loading("Loading the template…");
-  let template = api.get(&["v1", "templates", &args.template], &()).await?;
+  let mut template = api.get(&["v1", "templates", &args.template], &()).await?;
+  context.output.shorten_bodies(&mut template, args.body.full);
 
   context.output.print_detail(&template, &DETAIL_ROWS)
 }
@@ -337,7 +381,7 @@ pub async fn list_versions(
 ) -> Result<()> {
   let api = context.api().await?.loading("Loading versions…");
   let page = api
-    .list(&["v1", resource, id, "versions"], &(), &args.to_page())
+    .list(&["v1", resource, id, "versions"], &(), &args.to_page(context))
     .await?;
 
   context.output.print_list(&page, &VERSION_COLUMNS, "versions", None)
@@ -413,4 +457,44 @@ pub fn get_name(document: &Value) -> &str {
 
 fn get_id(document: &Value) -> &str {
   document.get("id").and_then(Value::as_str).unwrap_or_default()
+}
+
+fn print_outcomes(outcomes: &[Outcome<'_>], context: &Context) {
+  if context.output.is_json() {
+    return;
+  }
+
+  if !context.output.is_rich() {
+    for (_, name, text) in outcomes {
+      anstream::eprintln!("{name} {text}");
+    }
+    return;
+  }
+
+  let width = outcomes.iter().map(|(_, name, _)| name.width()).max().unwrap_or(0);
+  for (mark, name, text) in outcomes {
+    let padding = " ".repeat(width - name.width() + 3);
+    let line = Line::new(vec![
+      Span::raw("  "),
+      mark.span(),
+      Span::raw(format!(" {name}{padding}{text}")),
+    ]);
+    anstream::eprintln!("{line}");
+  }
+}
+
+fn print_summary(summary: &str, context: &Context) {
+  if context.output.is_json() {
+    return;
+  }
+
+  if context.output.is_rich() {
+    anstream::eprintln!();
+    anstream::eprintln!(
+      "{}",
+      Line::from(Span::styled(format!("  {summary}"), SECONDARY))
+    );
+  } else {
+    anstream::eprintln!("{summary}");
+  }
 }

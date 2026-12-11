@@ -8,7 +8,7 @@ use super::templates::{
   delete_document, get_name, list_versions, read_text_file, require_change,
   restore_version,
 };
-use crate::cli::ListArgs;
+use crate::cli::{BodyArgs, ListArgs};
 use crate::context::Context;
 use crate::error::Result;
 use crate::output::{Column, column, format_count, format_time, get_path};
@@ -53,7 +53,7 @@ pub enum CampaignsCommand {
     about = "Show a campaign",
     after_help = examples!("inboxjot campaigns inspect cpg_06d2mfk8r7hm4ps9wb2kd"),
   )]
-  Inspect(CampaignArgs),
+  Inspect(InspectArgs),
   #[command(
     about = "Create a draft campaign",
     after_help = examples!("inboxjot campaigns create --name \"November news\" --subject \"What's new\" --from \"Acme <news@acme.com>\" --html-file news.html --segment seg_123"),
@@ -127,6 +127,18 @@ pub struct ListCampaignsArgs {
 
   #[command(flatten)]
   pub list: ListArgs,
+}
+
+#[derive(Debug, Args)]
+pub struct InspectArgs {
+  #[arg(
+    value_name = "CAMPAIGN",
+    help = "Campaign ID, such as cpg_06d2mfk8r7hm4ps9wb2kd"
+  )]
+  pub campaign: String,
+
+  #[command(flatten)]
+  pub body: BodyArgs,
 }
 
 #[derive(Debug, Args)]
@@ -295,14 +307,17 @@ async fn list(args: &ListCampaignsArgs, context: &Context) -> Result<()> {
     status: args.status.clone(),
     ..Default::default()
   };
-  let page = api.list(&["v1", "campaigns"], &query, &args.list.to_page()).await?;
+  let page = api
+    .list(&["v1", "campaigns"], &query, &args.list.to_page(context))
+    .await?;
 
   context.output.print_list(&page, &LIST_COLUMNS, "campaigns", None)
 }
 
-async fn inspect(args: &CampaignArgs, context: &Context) -> Result<()> {
+async fn inspect(args: &InspectArgs, context: &Context) -> Result<()> {
   let api = context.api().await?.loading("Loading the campaign…");
-  let campaign = api.get(&["v1", "campaigns", &args.campaign], &()).await?;
+  let mut campaign = api.get(&["v1", "campaigns", &args.campaign], &()).await?;
+  context.output.shorten_bodies(&mut campaign, args.body.full);
 
   if context.output.is_json() {
     return context.output.print_json(&campaign);

@@ -104,7 +104,7 @@ async fn list(args: &ListSuppressionsArgs, context: &Context) -> Result<()> {
   let api = context.api().await?.loading("Loading suppressions…");
   let query = ListQuery { reason: args.reason, query: args.query.as_deref() };
   let url = ["v1", "suppressions"];
-  let mut page = api.list(&url, &query, &args.list.to_page()).await?;
+  let mut page = api.list(&url, &query, &args.list.to_page(context)).await?;
   if context.output.is_json() || !context.output.is_stdout_tty() {
     return context.output.print_list(&page, &LIST_COLUMNS, "suppressions", None);
   }

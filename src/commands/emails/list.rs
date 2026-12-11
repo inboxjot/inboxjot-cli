@@ -5,7 +5,7 @@ use inboxjot::{EmailSource, ListEmails, UpdateEmail};
 use serde_json::Value;
 
 use super::{EmailArgs, check_delivery, format_schedule, timeline, wait_for_email};
-use crate::cli::ListArgs;
+use crate::cli::{BodyArgs, ListArgs};
 use crate::context::Context;
 use crate::error::Result;
 use crate::output::{Column, column, status_column};
@@ -87,6 +87,9 @@ pub struct InspectArgs {
   #[arg(long, help = "Check every 2 seconds until the email is delivered or fails")]
   pub wait: bool,
 
+  #[command(flatten)]
+  pub body: BodyArgs,
+
   #[arg(
     long,
     default_value = "2m",
@@ -121,7 +124,9 @@ pub async fn list(args: &ListEmailsArgs, context: &Context) -> Result<()> {
     sent_before: args.until.clone(),
     ..ListEmails::default()
   };
-  let mut page = api.list(&["v1", "emails"], &query, &args.page.to_page()).await?;
+  let mut page = api
+    .list(&["v1", "emails"], &query, &args.page.to_page(context))
+    .await?;
   if context.output.is_json() || !context.output.is_stdout_tty() {
     return context.output.print_list(&page, &LIST_COLUMNS, "emails", None);
   }
@@ -132,11 +137,12 @@ pub async fn list(args: &ListEmailsArgs, context: &Context) -> Result<()> {
 
 pub async fn inspect(args: &InspectArgs, context: &Context) -> Result<()> {
   let api = context.api().await?.loading("Loading the email…");
-  let email = if args.wait {
+  let mut email = if args.wait {
     wait_for_email(&api, &args.id, args.timeout, context).await?
   } else {
     api.get(&["v1", "emails", &args.id], &()).await?
   };
+  context.output.shorten_bodies(&mut email, args.body.full);
 
   if context.output.is_stdout_tty() && !context.output.is_json() {
     print_inspection(&email, context).await;

@@ -11,7 +11,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use clap::{Args, Subcommand};
 use inboxjot::{AttachmentInput, SendEmail, Tag, TemplateRef};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::api::Api;
 use crate::context::Context;
@@ -208,9 +208,6 @@ pub struct SendArgs {
   )]
   pub input: Option<String>,
 
-  #[arg(long, conflicts_with = "wait", help = "Print the JSON body and send nothing")]
-  pub dry_run: bool,
-
   #[arg(
     long,
     conflicts_with = "scheduled_at",
@@ -249,8 +246,10 @@ pub async fn run(command: EmailsCommand, context: &Context) -> Result<()> {
 
 pub async fn send(args: SendArgs, context: &Context) -> Result<()> {
   let body = build_send_body(&args)?;
-  if args.dry_run {
-    return context.output.print_json(&body);
+  if context.dry_run {
+    return Err(Error::planned(
+      json!({ "method": "POST", "path": "/v1/emails", "body": body }),
+    ));
   }
 
   let api = context.api().await?.loading("Sending the email…");

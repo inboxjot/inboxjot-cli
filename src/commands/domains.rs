@@ -201,7 +201,7 @@ async fn add(args: AddArgs, context: &Context) -> Result<()> {
 
 async fn list(args: &ListArgs, context: &Context) -> Result<()> {
   let api = context.api().await?.loading("Loading domains…");
-  let page = api.list(&["v1", "domains"], &(), &args.to_page()).await?;
+  let page = api.list(&["v1", "domains"], &(), &args.to_page(context)).await?;
 
   context.output.print_list(
     &page,

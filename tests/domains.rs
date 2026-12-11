@@ -198,10 +198,12 @@ async fn tells_an_agent_to_confirm_with_yes() {
     json!({
       "status": "action_required",
       "reason": "confirmation_required",
-      "message": "Delete acme.com? Emails from this domain stop sending. Add --yes to confirm.",
+      "message": "Delete acme.com? Emails from this domain stop sending. Ask the user before you run it with --yes.",
+      "retryable": false,
+      "user_action_required": true,
       "next": [{
         "command": "inboxjot domains delete acme.com --yes",
-        "description": "Run the command again after the user approves it"
+        "description": "Run after the user agrees"
       }]
     })
   );
@@ -238,6 +240,8 @@ async fn reports_an_api_failure_to_an_agent_as_an_error() {
       "status": "error",
       "reason": "not_found",
       "message": "The domain was not found.",
+      "retryable": false,
+      "user_action_required": false,
       "next": [],
       "request_id": "req_2"
     })

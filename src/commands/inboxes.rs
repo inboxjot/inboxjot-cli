@@ -230,7 +230,9 @@ async fn list(args: &ListInboxesArgs, context: &Context) -> Result<()> {
     search: args.search.clone(),
     ..ListInboxes::default()
   };
-  let page = api.list(&["v1", "inboxes"], &query, &args.page.to_page()).await?;
+  let page = api
+    .list(&["v1", "inboxes"], &query, &args.page.to_page(context))
+    .await?;
 
   context.output.print_list(
     &page,

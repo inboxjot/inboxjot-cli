@@ -11,6 +11,8 @@ use crate::ui::style::{ACTION, DIM, SECONDARY, TITLE};
 use crate::ui::text::{Line, Span};
 
 const MAX_SEARCH_RESULTS: usize = 10;
+const ROOT_HINT: &str =
+  "inboxjot help search <task> finds a command. inboxjot docs lists the guides.";
 
 #[derive(Debug, clap::Args)]
 pub struct HelpArgs {
@@ -433,14 +435,18 @@ fn describe(command: &Command, path: &str) -> Value {
     .map(describe_option)
     .collect();
 
-  json!({
+  let mut description = json!({
     "path": path,
     "summary": get_summary(command),
     "subcommands": subcommands,
     "arguments": arguments,
     "options": options,
     "examples": get_examples(command),
-  })
+  });
+  if !path.contains(' ') {
+    description["hint"] = json!(ROOT_HINT);
+  }
+  description
 }
 
 fn describe_option(arg: &Arg) -> Value {

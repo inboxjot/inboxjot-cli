@@ -79,15 +79,25 @@ async fn shows_the_problems_of_an_automation() {
 async fn turns_an_automation_on_and_off() {
   let harness = Harness::start().await;
   harness.save_browser_login(i64::MAX);
+  Mock::given(method("GET"))
+    .and(path("/v1/automations/aut_1"))
+    .respond_with(ResponseTemplate::new(200).set_body_json(automation("off")))
+    .mount(&harness.server)
+    .await;
   Mock::given(method("POST"))
     .and(path("/v1/automations/aut_1/status"))
     .respond_with(ResponseTemplate::new(200).set_body_json(automation("on")))
     .mount(&harness.server)
     .await;
 
-  let enable = harness
+  let refused = harness
     .inboxjot()
     .args(["automations", "enable", "aut_1"])
+    .output()
+    .unwrap();
+  let enable = harness
+    .inboxjot()
+    .args(["automations", "enable", "aut_1", "--yes"])
     .output()
     .unwrap();
   let disable = harness
@@ -96,6 +106,8 @@ async fn turns_an_automation_on_and_off() {
     .output()
     .unwrap();
 
+  assert_eq!(refused.status.code(), Some(2));
+  assert!(String::from_utf8_lossy(&refused.stderr).contains("Add --yes to confirm."));
   assert!(enable.status.success());
   assert!(disable.status.success());
   assert_eq!(String::from_utf8(enable.stdout).unwrap(), "aut_1\n");
@@ -103,6 +115,7 @@ async fn turns_an_automation_on_and_off() {
     .requests()
     .await
     .iter()
+    .filter(|request| request.method.as_str() == "POST")
     .map(|request| request.body_json().unwrap())
     .collect();
   assert_eq!(bodies, [json!({ "status": "on" }), json!({ "status": "off" })]);

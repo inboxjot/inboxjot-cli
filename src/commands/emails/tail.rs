@@ -56,6 +56,7 @@ pub async fn tail(args: TailArgs, context: &Context) -> Result<()> {
     loop {
       let event = match stream.next().await? {
         Item::Event(event) => event,
+        Item::Lost { .. } | Item::Reconnected if context.output.is_agent() => continue,
         Item::Lost { retry_in } => {
           let note = format!("Lost connection. Retrying in {}s…", retry_in.as_secs());
           feed.push(vec![render_note(Mark::Warning, &note)], false);

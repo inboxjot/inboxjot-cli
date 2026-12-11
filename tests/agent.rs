@@ -49,16 +49,10 @@ impl Machine {
 
   fn inboxjot(&self) -> Command {
     let mut command = Command::new(assert_cmd::cargo::cargo_bin!("inboxjot"));
-    for name in [
-      "CLAUDECODE",
-      "CODEX_SANDBOX",
-      "GEMINI_CLI",
-      "AGENT",
-      "CI",
-      "INBOXJOT_MCP_URL",
-      "CLAUDE_CONFIG_DIR",
-      "CODEX_HOME",
-    ] {
+    for name in is_ai_agent::detection_env_vars() {
+      command.env_remove(name);
+    }
+    for name in ["CI", "INBOXJOT_MCP_URL", "CLAUDE_CONFIG_DIR", "CODEX_HOME"] {
       command.env_remove(name);
     }
 
@@ -111,12 +105,12 @@ fn merges_the_cursor_config_and_keeps_other_servers() {
   let report = machine.set_up(&["--client", "cursor"]);
 
   assert_eq!(
-    report,
-    json!({ "clients": [{
+    report["clients"],
+    json!([{
       "client": "cursor",
       "outcome": "configured",
       "path": machine.get_path(".cursor/mcp.json"),
-    }] })
+    }])
   );
   let config: Value = serde_json::from_str(&machine.read(".cursor/mcp.json")).unwrap();
   assert_eq!(
@@ -356,4 +350,78 @@ fn uses_the_claude_config_folder() {
   );
   assert!(!machine.get_path(".claude").exists());
   assert_eq!(get_outcomes(&second), [("claude-code".to_owned(), "unchanged".to_owned())]);
+}
+
+#[test]
+fn adds_a_pointer_to_the_project_instructions_once() {
+  let machine = Machine::new();
+  machine.write("project/AGENTS.md", "# Project\n");
+  let file = machine.get_path("project/AGENTS.md");
+  let file = file.to_str().unwrap();
+
+  let first = machine.set_up(&["--client", "cursor", "--instructions", file]);
+  let second = machine.set_up(&["--client", "cursor", "--instructions", file]);
+
+  assert_eq!(first["instructions"]["outcome"], "configured");
+  assert_eq!(second["instructions"]["outcome"], "unchanged");
+  let content = machine.read("project/AGENTS.md");
+  assert!(content.starts_with("# Project\n\n<!-- inboxjot -->\n## Inboxjot\n"));
+  assert_eq!(content.matches("<!-- inboxjot -->").count(), 1);
+}
+
+#[test]
+fn suggests_the_pointer_to_an_agent() {
+  let machine = Machine::new();
+
+  let report = machine.set_up(&["--client", "claude-code"]);
+
+  assert!(report.get("instructions").is_none());
+  assert_eq!(
+    report["next"][0]["command"],
+    "inboxjot agent setup --instructions CLAUDE.md"
+  );
+}
+
+#[test]
+fn plans_the_setup_on_a_dry_run() {
+  let machine = Machine::new();
+
+  let output = machine
+    .inboxjot()
+    .args(["agent", "setup", "--client", "cursor", "--json", "--dry-run"])
+    .output()
+    .unwrap();
+
+  assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+  let planned: Value = serde_json::from_slice(&output.stdout).unwrap();
+  assert_eq!(planned["status"], "planned");
+  assert_eq!(planned["request"]["clients"][0]["client"], "cursor");
+  assert!(!machine.get_path(".cursor/mcp.json").exists());
+}
+
+#[test]
+fn prints_the_skill_and_its_references() {
+  let machine = Machine::new();
+
+  let skill = machine.inboxjot().args(["agent", "skill"]).output().unwrap();
+  let reference = machine
+    .inboxjot()
+    .args(["agent", "skill", "sending"])
+    .output()
+    .unwrap();
+  let unknown = machine
+    .inboxjot()
+    .args(["agent", "skill", "nothing"])
+    .output()
+    .unwrap();
+
+  assert_eq!(
+    String::from_utf8(skill.stdout).unwrap().trim_end(),
+    include_str!("../skills/inboxjot/SKILL.md").trim_end()
+  );
+  assert_eq!(
+    String::from_utf8(reference.stdout).unwrap().trim_end(),
+    include_str!("../skills/inboxjot/references/sending.md").trim_end()
+  );
+  assert_eq!(unknown.status.code(), Some(2));
 }

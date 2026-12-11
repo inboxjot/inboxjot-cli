@@ -91,7 +91,7 @@ pub async fn run(command: BrandsCommand, context: &Context) -> Result<()> {
 
 async fn list(args: &ListArgs, context: &Context) -> Result<()> {
   let api = context.api().await?.loading("Loading brands…");
-  let page = api.list(&["v1", "brands"], &(), &args.to_page()).await?;
+  let page = api.list(&["v1", "brands"], &(), &args.to_page(context)).await?;
 
   context.output.print_list(&page, &LIST_COLUMNS, "brands", None)
 }
