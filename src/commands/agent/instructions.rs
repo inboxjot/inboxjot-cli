@@ -12,7 +12,7 @@ const BLOCK: &str = "<!-- inboxjot -->
 
 This project sends email with Inboxjot. Use the `inboxjot` CLI for docs and account work:
 
-- `inboxjot docs` lists the guides, and `inboxjot docs read <path>` prints one as Markdown.
+- `inboxjot docs search \"<question>\"` finds a guide, and `inboxjot docs read <path>` prints it as Markdown.
 - `inboxjot help search <task>` finds a command, and `inboxjot <command> --help` shows its options.
 - `inboxjot agent skill` prints the full Inboxjot skill.
 - A command that answers `confirmation_required` needs the user's approval. Ask the user, then run it again with `--yes`.

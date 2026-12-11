@@ -11,8 +11,7 @@ use crate::ui::style::{ACTION, DIM, SECONDARY, TITLE};
 use crate::ui::text::{Line, Span};
 
 const MAX_SEARCH_RESULTS: usize = 10;
-const ROOT_HINT: &str =
-  "inboxjot help search <task> finds a command. inboxjot docs lists the guides.";
+const ROOT_HINT: &str = "inboxjot help search <task> finds a command. inboxjot docs search <question> finds a guide.";
 
 #[derive(Debug, clap::Args)]
 pub struct HelpArgs {
