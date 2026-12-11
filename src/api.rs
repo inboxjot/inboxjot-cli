@@ -5,7 +5,8 @@ use indicatif::{ProgressBar, ProgressStyle};
 
 use inboxjot::ErrorName;
 use reqwest::header::{
-  AUTHORIZATION, CONTENT_TYPE, HeaderMap, LOCATION, RETRY_AFTER, USER_AGENT,
+  AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue, IF_MATCH, LOCATION, RETRY_AFTER,
+  USER_AGENT,
 };
 use reqwest::redirect::Policy;
 use reqwest::{Method, StatusCode, Url};
@@ -164,6 +165,22 @@ impl Api {
     self.send(Method::PATCH, segments, &[], Some(body)).await
   }
 
+  pub async fn patch_if_match(
+    &self,
+    segments: &[&str],
+    body: &(impl Serialize + ?Sized),
+    etag: &str,
+  ) -> Result<Value> {
+    let etag = HeaderValue::from_str(etag).map_err(|_| {
+      Error::usage("invalid_etag", format!("{etag} is not a valid ETag."))
+    })?;
+    let headers = HeaderMap::from_iter([(IF_MATCH, etag)]);
+    let body = serde_json::to_vec(body)?;
+    let url = self.build_url(segments)?;
+    let response = self.send_raw(Method::PATCH, url, &[], &headers, Some(body)).await?;
+    read_json(&response)
+  }
+
   pub async fn delete(&self, segments: &[&str]) -> Result<Value> {
     self.send(Method::DELETE, segments, &[], None).await
   }
@@ -215,15 +232,7 @@ impl Api {
   ) -> Result<Value> {
     let url = self.build_url(segments)?;
     let response = self.send_raw(method, url, query, &HeaderMap::new(), body).await?;
-
-    if response.status.is_success() {
-      if response.body.is_empty() {
-        return Ok(Value::Null);
-      }
-      return Ok(serde_json::from_slice(&response.body)?);
-    }
-
-    Err(read_api_error(response.status, &response.body))
+    read_json(&response)
   }
 
   pub async fn get_download_link(&self, segments: &[&str]) -> Result<Url> {
@@ -439,6 +448,16 @@ impl Api {
       .unwrap_or("-");
     anstream::eprintln!("{method} {url} {} {elapsed}ms {request_id}", status.as_u16());
   }
+}
+
+fn read_json(response: &RawResponse) -> Result<Value> {
+  if !response.status.is_success() {
+    return Err(read_api_error(response.status, &response.body));
+  }
+  if response.body.is_empty() {
+    return Ok(Value::Null);
+  }
+  Ok(serde_json::from_slice(&response.body)?)
 }
 
 fn describe_request(

@@ -27,7 +27,9 @@ pub struct Manifest {
   #[serde(default)]
   pub preheader: String,
   #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub base: Option<String>,
+  pub etag: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub updated_at: Option<String>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub checksum: Option<String>,
 }
@@ -51,8 +53,10 @@ pub struct Folder {
   pub draft: Draft,
 }
 
+#[derive(Clone, Debug)]
 pub struct Server {
   pub id: String,
+  pub etag: String,
   pub updated_at: String,
   pub is_html: bool,
   pub draft: Draft,
@@ -99,6 +103,7 @@ impl Server {
 
     Self {
       id: read("id"),
+      etag: read("etag"),
       updated_at: read("updated_at"),
       is_html: template.get("editor").and_then(Value::as_str) == Some("html"),
       draft: Draft {
@@ -180,12 +185,12 @@ fn read(path: &Path) -> Result<Folder> {
   })
 }
 
-pub fn write(path: &Path, id: &str, base: &str, draft: &Draft) -> Result<()> {
+pub fn write(path: &Path, server: &Server) -> Result<()> {
   std::fs::create_dir_all(path)?;
-  write_manifest(path, id, base, draft)?;
-  std::fs::write(path.join(HTML_FILE), &draft.html)?;
+  write_manifest(path, server, &server.draft)?;
+  std::fs::write(path.join(HTML_FILE), &server.draft.html)?;
   let text_path = path.join(TEXT_FILE);
-  match &draft.text {
+  match &server.draft.text {
     Some(text) => std::fs::write(text_path, text)?,
     None if text_path.is_file() => std::fs::remove_file(text_path)?,
     None => {}
@@ -193,15 +198,16 @@ pub fn write(path: &Path, id: &str, base: &str, draft: &Draft) -> Result<()> {
   Ok(())
 }
 
-pub fn write_manifest(path: &Path, id: &str, base: &str, draft: &Draft) -> Result<()> {
+pub fn write_manifest(path: &Path, server: &Server, draft: &Draft) -> Result<()> {
   let manifest = Manifest {
-    id: Some(id.to_owned()),
+    id: Some(server.id.clone()),
     name: draft.name.clone(),
     subject: draft.subject.clone(),
     from: draft.from.clone(),
     reply_to: draft.reply_to.clone(),
     preheader: draft.preheader.clone(),
-    base: Some(base.to_owned()),
+    etag: Some(server.etag.clone()),
+    updated_at: Some(server.updated_at.clone()),
     checksum: Some(draft.get_checksum()),
   };
   let mut text = serde_json::to_string_pretty(&manifest)?;
@@ -258,12 +264,14 @@ mod tests {
     let template = json!({
       "id": "tpl_1", "name": "Welcome", "subject": "Hi", "from": "a@acme.com",
       "reply_to": null, "preheader": "", "editor": "html", "html": "<p>Hi</p>",
-      "text": "Hi", "text_mode": "generated", "updated_at": "2026-12-10T10:00:00.000Z"
+      "text": "Hi", "text_mode": "generated", "updated_at": "2026-12-10T10:00:00.000Z",
+      "etag": "\"v1\""
     });
     let server = Server::from_value(&template);
 
     assert!(server.is_html);
     assert_eq!(server.draft.text, None);
+    assert_eq!(server.etag, "\"v1\"");
     assert_eq!(server.updated_at, "2026-12-10T10:00:00.000Z");
   }
 
@@ -277,7 +285,14 @@ mod tests {
       text: Some("Hi".to_owned()),
       ..Draft::default()
     };
-    write(&root.join("welcome"), "tpl_1", "2026-12-10T10:00:00.000Z", &draft).unwrap();
+    let server = Server {
+      id: "tpl_1".to_owned(),
+      etag: "\"v1\"".to_owned(),
+      updated_at: "2026-12-10T10:00:00.000Z".to_owned(),
+      is_html: true,
+      draft: draft.clone(),
+    };
+    write(&root.join("welcome"), &server).unwrap();
 
     let folders = read_all(&root).unwrap();
     assert_eq!(folders.len(), 1);

@@ -77,7 +77,7 @@ pub async fn run(args: &PullArgs, context: &Context) -> Result<()> {
       },
       Some(local)
         if !local.has_local_changes()
-          && local.manifest.base.as_deref() == Some(read(item, "updated_at")) =>
+          && local.manifest.updated_at.as_deref() == Some(read(item, "updated_at")) =>
       {
         Pulled {
           template: local.name.clone(),
@@ -164,7 +164,7 @@ fn pull_template(
   {
     pulled.status = Status::Unchanged;
     if !context.dry_run {
-      folder::write_manifest(&local.path, &server.id, &server.updated_at, &server.draft)?;
+      folder::write_manifest(&local.path, server, &server.draft)?;
     }
     return Ok(pulled);
   }
@@ -174,7 +174,7 @@ fn pull_template(
   }
   if !context.dry_run {
     let path = Path::new(folder::ROOT).join(&name);
-    folder::write(&path, &server.id, &server.updated_at, &server.draft)?;
+    folder::write(&path, server)?;
   }
   Ok(pulled)
 }

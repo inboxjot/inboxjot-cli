@@ -47,7 +47,7 @@ pub struct PushArgs {
 enum Change {
   Added,
   Modified { fields: Vec<&'static str>, overwrites: Option<String> },
-  Unchanged { updated_at: String, publishes: bool },
+  Unchanged { server: Server, publishes: bool },
   Conflict { changed_at: String },
   Missing,
   BlockEditor,
@@ -95,8 +95,6 @@ struct TemplateBody<'a> {
   html: Option<&'a str>,
   #[serde(skip_serializing_if = "Option::is_none")]
   text: Option<Option<&'a str>>,
-  #[serde(skip_serializing_if = "Option::is_none")]
-  base_updated_at: Option<&'a str>,
 }
 
 impl Change {
@@ -260,13 +258,12 @@ async fn plan_change(api: &Api, folder: &Folder, args: &PushArgs) -> Result<Chan
       .and_then(Value::as_bool)
       .unwrap_or(false);
     return Ok(Change::Unchanged {
-      updated_at: server.updated_at,
+      server,
       publishes: args.publish && has_draft_changes,
     });
   }
 
-  let is_server_changed =
-    folder.manifest.base.as_deref() != Some(server.updated_at.as_str());
+  let is_server_changed = folder.manifest.etag.as_deref() != Some(server.etag.as_str());
   match (is_server_changed, args.force) {
     (false, _) => Ok(Change::Modified { fields, overwrites: None }),
     (true, true) => Ok(Change::Modified { fields, overwrites: Some(server.updated_at) }),
@@ -292,21 +289,21 @@ async fn push_template(
         editor: Some("html"),
         html: Some(&draft.html),
         text: draft.text.as_deref().map(Some),
-        base_updated_at: None,
       };
       let template = api.post(&["v1", "templates"], &body).await?;
       ("created", Server::from_value(&template))
     }
     Change::Modified { fields, overwrites } => {
       let id = folder.manifest.id.clone().unwrap_or_default();
-      let base = match overwrites {
-        Some(_) => None,
-        None => folder.manifest.base.as_deref(),
+      let body = get_update_body(draft, fields);
+      let path = ["v1", "templates", id.as_str()];
+      let saved = match (overwrites, folder.manifest.etag.as_deref()) {
+        (None, Some(etag)) => api.patch_if_match(&path, &body, etag).await,
+        _ => api.patch(&path, &body).await,
       };
-      let body = get_update_body(draft, fields, base);
-      match api.patch(&["v1", "templates", &id], &body).await {
+      match saved {
         Ok(template) => ("saved", Server::from_value(&template)),
-        Err(error) if error.name == "edit_conflict" => {
+        Err(error) if error.name == "precondition_failed" => {
           return Ok(Some(Pushed {
             template: folder.name.clone(),
             id,
@@ -317,22 +314,13 @@ async fn push_template(
         Err(error) => return Err(error),
       }
     }
-    Change::Unchanged { updated_at, publishes: true } => {
-      let id = folder.manifest.id.clone().unwrap_or_default();
-      let server = Server {
-        id,
-        updated_at: updated_at.clone(),
-        is_html: true,
-        draft: draft.clone(),
-      };
-      ("unchanged", server)
-    }
-    Change::Unchanged { updated_at, publishes: false } => {
-      if folder.manifest.base.as_deref() != Some(updated_at.as_str())
+    Change::Unchanged { server, publishes: true } => ("unchanged", server.clone()),
+    Change::Unchanged { server, publishes: false } => {
+      if folder.manifest.etag.as_deref() != Some(server.etag.as_str())
+        || folder.manifest.updated_at.as_deref() != Some(server.updated_at.as_str())
         || folder.has_local_changes()
       {
-        let id = folder.manifest.id.as_deref().unwrap_or_default();
-        folder::write_manifest(&folder.path, id, updated_at, draft)?;
+        folder::write_manifest(&folder.path, server, draft)?;
       }
       return Ok(None);
     }
@@ -347,13 +335,13 @@ async fn push_template(
     Change::Missing | Change::BlockEditor => return Ok(None),
   };
 
-  let id = server.id;
   let saved = Draft {
     html: draft.html.clone(),
     text: draft.text.clone(),
-    ..server.draft
+    ..server.draft.clone()
   };
-  folder::write_manifest(&folder.path, &id, &server.updated_at, &saved)?;
+  folder::write_manifest(&folder.path, &server, &saved)?;
+  let id = server.id;
   let published = args.publish;
   if published {
     api.post(&["v1", "templates", &id, "publish"], &()).await?;
@@ -366,11 +354,7 @@ async fn push_template(
   }))
 }
 
-fn get_update_body<'a>(
-  draft: &'a Draft,
-  fields: &[&str],
-  base: Option<&'a str>,
-) -> TemplateBody<'a> {
+fn get_update_body<'a>(draft: &'a Draft, fields: &[&str]) -> TemplateBody<'a> {
   let has = |field: &str| fields.contains(&field);
   TemplateBody {
     name: has("name").then_some(draft.name.as_str()),
@@ -381,7 +365,6 @@ fn get_update_body<'a>(
     editor: None,
     html: has("content.html").then_some(draft.html.as_str()),
     text: has("content.txt").then_some(draft.text.as_deref()),
-    base_updated_at: base,
   }
 }
 

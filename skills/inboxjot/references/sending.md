@@ -56,6 +56,7 @@ A template holds content you send many times. Create it in the dashboard, with `
 ```
 
 - A send by template id uses the **published** version, not the draft. Edits in the dashboard, with `PATCH /v1/templates/{template_id}`, or with the MCP `update_template` tool change only the draft. Publish with `POST /v1/templates/{template_id}/publish` or the MCP `publish_template` tool after the user confirms. Until then, the send fails or goes out with the old content.
+- To keep an update from overwriting a newer edit, send the template's `etag` in the `If-Match` header of `PATCH /v1/templates/{template_id}`. A stale one answers `412 precondition_failed` and changes nothing.
 - The template's from, reply-to, subject and content fill the fields you leave out.
 - Fields in the request win over the template.
 - The template content is used only when the request has no `html` and no `text`.
