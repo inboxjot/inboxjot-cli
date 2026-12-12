@@ -22,7 +22,7 @@ use crate::context::Context;
 use crate::error::{Error, Kind, Result};
 use crate::output::get_path;
 
-pub const EVENT_TYPES: [EventType; 15] = [
+pub const EVENT_TYPES: [EventType; 24] = [
   EventType(WebhookEventType::EmailSent),
   EventType(WebhookEventType::EmailDelivered),
   EventType(WebhookEventType::EmailOpened),
@@ -38,6 +38,15 @@ pub const EVENT_TYPES: [EventType; 15] = [
   EventType(WebhookEventType::ContactCreated),
   EventType(WebhookEventType::ContactUpdated),
   EventType(WebhookEventType::ContactDeleted),
+  EventType(WebhookEventType::ContactSubscribed),
+  EventType(WebhookEventType::ContactUnsubscribed),
+  EventType(WebhookEventType::ContactTopicSubscribed),
+  EventType(WebhookEventType::ContactTopicUnsubscribed),
+  EventType(WebhookEventType::CampaignSent),
+  EventType(WebhookEventType::SuppressionCreated),
+  EventType(WebhookEventType::SuppressionDeleted),
+  EventType(WebhookEventType::DomainVerified),
+  EventType(WebhookEventType::DomainFailed),
 ];
 
 const FIRST_RETRY_DELAY: Duration = Duration::from_secs(1);
@@ -54,12 +63,9 @@ pub struct EventType(pub WebhookEventType);
 impl EventType {
   pub fn is_email(self) -> bool {
     !self.is_inbound()
-      && !matches!(
-        self.0,
-        WebhookEventType::ContactCreated
-          | WebhookEventType::ContactUpdated
-          | WebhookEventType::ContactDeleted
-      )
+      && self
+        .to_possible_value()
+        .is_some_and(|value| value.get_name().starts_with("email."))
   }
 
   pub fn is_inbound(self) -> bool {
@@ -102,11 +108,18 @@ impl Event {
   }
 
   pub fn get_subject_id(&self) -> &str {
-    ["data.email_id", "data.message_id", "data.contact_id"]
-      .into_iter()
-      .map(|path| self.get_text(path))
-      .find(|id| !id.is_empty())
-      .unwrap_or_default()
+    [
+      "data.campaign_id",
+      "data.suppression_id",
+      "data.domain_id",
+      "data.contact_id",
+      "data.message_id",
+      "data.email_id",
+    ]
+    .into_iter()
+    .map(|path| self.get_text(path))
+    .find(|id| !id.is_empty())
+    .unwrap_or_default()
   }
 
   pub fn get_summary(&self) -> Option<String> {
@@ -281,7 +294,7 @@ mod tests {
   use super::{Event, EventType};
 
   #[test]
-  fn reads_the_email_or_contact_id() {
+  fn reads_the_subject_id() {
     let email = Event {
       body: String::new(),
       payload: json!({ "type": "email.sent", "data": { "email_id": "eml_1" } }),
@@ -290,6 +303,13 @@ mod tests {
       body: String::new(),
       payload: json!({ "type": "contact.created", "data": { "contact_id": "con_1" } }),
     };
+    let suppression = Event {
+      body: String::new(),
+      payload: json!({
+        "type": "suppression.created",
+        "data": { "suppression_id": "sup_1", "email_id": "eml_1" }
+      }),
+    };
 
     assert_eq!(email.get_type(), "email.sent");
     assert_eq!(email.get_kind(), EventType(WebhookEventType::EmailSent));
@@ -297,6 +317,8 @@ mod tests {
     assert!(!contact.get_kind().is_email());
     assert_eq!(email.get_subject_id(), "eml_1");
     assert_eq!(contact.get_subject_id(), "con_1");
+    assert!(!suppression.get_kind().is_email());
+    assert_eq!(suppression.get_subject_id(), "sup_1");
     assert_eq!(email.get_summary(), None);
   }
 
