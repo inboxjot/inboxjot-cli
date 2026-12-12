@@ -2,7 +2,7 @@ use std::io::Read;
 use std::path::PathBuf;
 
 use clap::{Args, Subcommand};
-use inboxjot::{CreateTemplate, ListTemplates, UpdateTemplate};
+use inboxjot::{CreateTemplate, EmailEditor, ListTemplates, UpdateTemplate};
 use serde::Serialize;
 use serde_json::{Value, json};
 use unicode_width::UnicodeWidthStr;
@@ -171,7 +171,7 @@ pub struct ContentArgs {
   #[arg(
     long,
     value_name = "PATH",
-    help = "Read the HTML from this file, or - for stdin"
+    help = "Read the HTML from this file, or - for stdin. A new template sends it as written"
   )]
   pub html_file: Option<PathBuf>,
 }
@@ -293,6 +293,7 @@ async fn create(args: CreateArgs, context: &Context) -> Result<()> {
     reply_to: args.content.reply_to.map(Some),
     subject: Some(args.subject),
     preheader: args.content.preheader,
+    editor: args.content.html_file.is_some().then_some(EmailEditor::Html),
     html: args.content.html_file.as_deref().map(read_text_file).transpose()?,
     ..Default::default()
   };

@@ -88,7 +88,7 @@ async fn creates_a_template_from_an_html_file() {
   let requests = harness.requests().await;
   assert_eq!(
     requests[0].body_json::<serde_json::Value>().unwrap(),
-    json!({ "name": "Welcome", "subject": "Hello", "html": "<p>Hi</p>" })
+    json!({ "name": "Welcome", "subject": "Hello", "editor": "html", "html": "<p>Hi</p>" })
   );
 }
 
