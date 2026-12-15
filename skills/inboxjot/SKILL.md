@@ -43,7 +43,7 @@ SDKs exist for Node.js (`npm install inboxjot`), Rust (`cargo add inboxjot`), Go
 
 The `inboxjot` CLI (alias `ij`) prints compact JSON when an AI agent runs it.
 
-- `inboxjot docs` lists the guides. `inboxjot docs read <path>` prints a page as Markdown.
+- `inboxjot docs search <question>` finds a guide. `inboxjot docs read <path>` prints the page as Markdown.
 - `inboxjot help search <task>` finds a command.
 - `inboxjot templates pull` writes custom HTML templates to `inboxjot/templates/`. `inboxjot templates push` saves local edits as drafts and refuses a template that changed in Inboxjot since the pull.
 - `--dry-run` shows a change without making it. `--fields id,name` keeps only those fields.

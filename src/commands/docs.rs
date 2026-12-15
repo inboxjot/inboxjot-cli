@@ -3,16 +3,17 @@ use std::time::Duration;
 use clap::{Args, Subcommand};
 use reqwest::header::ACCEPT;
 use reqwest::{StatusCode, Url};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use unicode_width::UnicodeWidthStr;
 
+use crate::api::{AGENT_HEADER, read_api_error};
 use crate::commands::open::open_browser;
 use crate::context::Context;
 use crate::error::{Error, Next, Result};
 use crate::output::format_count;
 use crate::ui::spinner;
-use crate::ui::style::{SECONDARY, TITLE};
+use crate::ui::style::{ACTION, SECONDARY, TITLE};
 use crate::ui::text::{Line, Span};
 use crate::update::build_http;
 
@@ -29,6 +30,14 @@ pub struct DocsArgs {
 #[derive(Debug, Subcommand)]
 pub enum DocsCommand {
   #[command(
+    about = "Search the docs and the guides",
+    after_help = examples!(
+      "inboxjot docs search \"verify webhook signature\"",
+      "inboxjot docs search idempotency --limit 10",
+    ),
+  )]
+  Search(SearchArgs),
+  #[command(
     about = "Print a docs page as Markdown",
     after_help = examples!(
       "inboxjot docs read /docs/webhooks",
@@ -44,6 +53,25 @@ pub enum DocsCommand {
 }
 
 #[derive(Debug, Args)]
+pub struct SearchArgs {
+  #[arg(
+    value_name = "QUERY",
+    required = true,
+    help = "What to find, such as \"retry a send\""
+  )]
+  pub query: Vec<String>,
+
+  #[arg(
+    short = 'n',
+    long,
+    default_value_t = 5,
+    value_parser = clap::value_parser!(u8).range(1..=20),
+    help = "Show at most this many pages, up to 20"
+  )]
+  pub limit: u8,
+}
+
+#[derive(Debug, Args)]
 pub struct ReadArgs {
   #[arg(
     value_name = "PAGE",
@@ -56,6 +84,20 @@ pub struct ReadArgs {
 pub struct OpenArgs {
   #[arg(value_name = "PAGE", help = "Docs path or URL, such as /docs/templates")]
   pub page: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct SearchResult {
+  title: String,
+  section: String,
+  description: String,
+  path: String,
+  url: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct SearchPage {
+  data: Vec<SearchResult>,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -87,6 +129,7 @@ struct Heading {
 pub async fn run(args: DocsArgs, context: &Context) -> Result<()> {
   match args.command {
     None => list(context).await,
+    Some(DocsCommand::Search(args)) => search(&args, context).await,
     Some(DocsCommand::Read(args)) => read(&args, context).await,
     Some(DocsCommand::Open(args)) => open(&args, context),
   }
@@ -100,8 +143,8 @@ async fn list(context: &Context) -> Result<()> {
 
   if context.output.is_json() {
     let next = [Next {
-      command: "inboxjot docs read <path>".to_owned(),
-      description: "Read a page",
+      command: "inboxjot docs search <question>".to_owned(),
+      description: "Find the page that answers a question",
     }];
     return context
       .output
@@ -144,9 +187,109 @@ async fn list(context: &Context) -> Result<()> {
       );
     }
   }
-  context
-    .output
-    .print_next(&[("read a page", "inboxjot docs read <path>")]);
+  context.output.print_next(&[
+    ("find a page", "inboxjot docs search <question>"),
+    ("read a page", "inboxjot docs read <path>"),
+  ]);
+  Ok(())
+}
+
+async fn search(args: &SearchArgs, context: &Context) -> Result<()> {
+  let query = args.query.join(" ");
+  let mut url = join_url(
+    &Url::parse(&context.get_api_url()?).map_err(to_url_error)?,
+    "/v1/docs/search",
+  )?;
+  url
+    .query_pairs_mut()
+    .append_pair("query", &query)
+    .append_pair("limit", &args.limit.to_string());
+
+  let http = build_http(DOCS_TIMEOUT)?;
+  let mut request = http.get(url);
+  if let Some(agent) = context.get_agent_id() {
+    request = request.header(AGENT_HEADER, agent);
+  }
+  let loading = context.output.shows_loading().then_some("Searching the docs…");
+  let response = spinner::show_loading(loading, async {
+    let response = request.send().await?;
+    let status = response.status();
+    let body = response.bytes().await?;
+    Ok::<_, reqwest::Error>((status, body))
+  })
+  .await?;
+  let (status, body) = response;
+  if !status.is_success() {
+    return Err(read_api_error(status, &body));
+  }
+  let results = serde_json::from_slice::<SearchPage>(&body)?.data;
+
+  print_results(&results, &query, context)
+}
+
+fn print_results(results: &[SearchResult], query: &str, context: &Context) -> Result<()> {
+  let first = results.first().map(|result| result.path.clone());
+  let read_command = first.as_ref().map(|path| format!("inboxjot docs read {path}"));
+
+  if context.output.is_json() {
+    let next: Vec<Next> = read_command
+      .iter()
+      .map(|command| Next {
+        command: command.clone(),
+        description: "Read the page",
+      })
+      .collect();
+    return context
+      .output
+      .print_json(&json!({ "results": results, "next": next }));
+  }
+
+  if results.is_empty() {
+    if context.output.is_rich() {
+      anstream::eprintln!(
+        "{}",
+        Line::from(Span::styled(format!("  No docs match “{query}”."), SECONDARY))
+      );
+      context.output.print_next(&[("list every page", "inboxjot docs")]);
+    } else {
+      anstream::eprintln!("No docs match \"{query}\".");
+    }
+    return Ok(());
+  }
+
+  if !context.output.is_stdout_tty() {
+    for result in results {
+      context
+        .output
+        .print_line(&format!("{}\t{} › {}", result.path, result.section, result.title));
+    }
+    return Ok(());
+  }
+
+  for (index, result) in results.iter().enumerate() {
+    if index > 0 {
+      anstream::println!();
+    }
+    let heading = if result.section.is_empty() || result.section == result.title {
+      result.title.clone()
+    } else {
+      format!("{} › {}", result.section, result.title)
+    };
+    anstream::println!("{}", Line::from(Span::styled(format!("  {heading}"), TITLE)));
+    if !result.description.is_empty() {
+      anstream::println!(
+        "{}",
+        Line::from(Span::styled(format!("  {}", result.description), SECONDARY))
+      );
+    }
+    anstream::println!(
+      "{}",
+      Line::from(Span::styled(format!("  {}", result.path), ACTION))
+    );
+  }
+  if let Some(command) = &read_command {
+    context.output.print_next(&[("read a page", command)]);
+  }
   Ok(())
 }
 
@@ -255,7 +398,12 @@ fn explain_missing_page(error: Error, path: &str) -> Error {
   if error.name != "page_not_found" {
     return error;
   }
+  let topic = path.rsplit('/').next().unwrap_or_default().replace('-', " ");
   Error::failed("page_not_found", format!("The docs have no page at {path}."))
+    .with_next(
+      format!("inboxjot docs search {}", shlex::try_quote(&topic).unwrap_or_default()),
+      "Search the docs",
+    )
     .with_next("inboxjot docs", "List every page")
 }
 
