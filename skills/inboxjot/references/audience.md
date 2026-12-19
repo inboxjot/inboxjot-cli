@@ -65,7 +65,7 @@ A segment is a group of contacts. Campaigns send to segments. The type cannot ch
 | `POST /v1/segments`                                 | `name` (1 to 100), `type`, optional `description` (up to 500), and `conditions` for a dynamic segment only. |
 | `GET /v1/segments`, `GET /v1/segments/{segment_id}` | List (filter by `type`, `query`) and read.                                                                  |
 | `PATCH /v1/segments/{segment_id}`                   | New `conditions` replace the old ones.                                                                      |
-| `DELETE /v1/segments/{segment_id}`                  | The contacts stay.                                                                                          |
+| `DELETE /v1/segments/{segment_id}`                  | The contacts stay. Fails while an unsent campaign, another segment or an automation uses it.                |
 | `GET /v1/segments/{segment_id}/members`             | Static only. For a dynamic segment, use `GET /v1/contacts?segment_id=…`.                                    |
 | `POST` / `DELETE /v1/segments/{segment_id}/members` | `contact_ids`, 1 to 1,000. Static only.                                                                     |
 

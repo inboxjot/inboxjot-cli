@@ -33,7 +33,7 @@ pub struct ImportArgs {
   #[arg(
     long,
     value_name = "SEGMENT",
-    help = "Add the contacts to this static segment ID"
+    help = "Add the contacts to this static segment, by ID or alias"
   )]
   pub segment: Option<String>,
 

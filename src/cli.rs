@@ -149,7 +149,7 @@ pub enum Command {
     about = "Send an email",
     after_help = examples!(
       "inboxjot send --from \"Acme <hi@acme.com>\" --to riti@example.com --subject \"Welcome\" --text \"Thanks for signing up\"",
-      "inboxjot send --from hi@acme.com --to riti@example.com --template tpl_06d2mfk8r5cx3nd8vt1qa --data '{\"name\":\"Riti\"}'",
+      "inboxjot send --from hi@acme.com --to riti@example.com --template welcome-email --data '{\"name\":\"Riti\"}'",
       "inboxjot send --from hi@acme.com --to bounced@inboxjot.dev --subject Test --text Hi --wait",
     ),
   )]

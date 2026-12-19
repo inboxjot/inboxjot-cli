@@ -1,9 +1,10 @@
 #![allow(dead_code)]
 
 use assert_cmd::Command;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::TempDir;
-use wiremock::MockServer;
+use wiremock::matchers::any;
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 pub const API_KEY: &str = "ibx_test1234_secretsecretsecretsecret";
 pub const OAUTH_TOKEN: &str = "oauth_at_testaccesstoken";
@@ -16,10 +17,16 @@ pub struct Harness {
 
 impl Harness {
   pub async fn start() -> Self {
-    Self {
-      server: MockServer::start().await,
-      config_dir: TempDir::new().unwrap(),
-    }
+    let server = MockServer::start().await;
+    Mock::given(any())
+      .respond_with(ResponseTemplate::new(404).set_body_json(json!({
+        "name": "not_found", "status": 404, "message": "Not found", "errors": []
+      })))
+      .with_priority(u8::MAX)
+      .mount(&server)
+      .await;
+
+    Self { server, config_dir: TempDir::new().unwrap() }
   }
 
   pub fn inboxjot(&self) -> Command {

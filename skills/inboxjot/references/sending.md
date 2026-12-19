@@ -106,3 +106,5 @@ Every list uses cursors. Read `next_cursor` and send it as `after`. Send `prev_c
 ## Ids
 
 Ids carry a type prefix, such as `eml_` (email), `con_` (contact), `tpl_` (template) and `att_` (attachment). Ids sort by creation time.
+
+A template, topic or segment can also have an `alias`, a readable name such as `welcome-email`. Pass it wherever the API takes the id, for example `"template": { "id": "welcome-email" }`. The public form and preference routes take only ids.

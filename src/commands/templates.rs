@@ -1,7 +1,7 @@
 use std::io::Read;
 use std::path::PathBuf;
 
-use clap::{Args, Subcommand};
+use clap::{Args, Subcommand, ValueEnum};
 use inboxjot::{CreateTemplate, EmailEditor, ListTemplates, UpdateTemplate};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -29,9 +29,10 @@ const LIST_COLUMNS: [Column; 5] = [
   column("Updated", "updated_at"),
 ];
 
-const DETAIL_ROWS: [Column; 10] = [
+const DETAIL_ROWS: [Column; 11] = [
   column("Name", "name"),
   column("ID", "id"),
+  column("Alias", "alias"),
   column("From", "from"),
   column("Reply to", "reply_to"),
   column("Subject", "subject"),
@@ -64,7 +65,7 @@ pub enum TemplatesCommand {
   Inspect(InspectArgs),
   #[command(
     about = "Create a template",
-    after_help = examples!("inboxjot templates create --name Welcome --subject \"Welcome to Acme\" --html-file welcome.html"),
+    after_help = examples!("inboxjot templates create --name Welcome --alias welcome-email --subject \"Welcome to Acme\" --html-file welcome.html"),
   )]
   Create(CreateArgs),
   #[command(
@@ -138,19 +139,13 @@ pub struct ListTemplatesArgs {
 
 #[derive(Debug, Args)]
 pub struct TemplateArgs {
-  #[arg(
-    value_name = "TEMPLATE",
-    help = "Template ID, such as tpl_06d2mfk8r5cx3nd8vt1qa"
-  )]
+  #[arg(value_name = "TEMPLATE", help = "Template ID or alias, such as welcome-email")]
   pub template: String,
 }
 
 #[derive(Debug, Args)]
 pub struct InspectArgs {
-  #[arg(
-    value_name = "TEMPLATE",
-    help = "Template ID, such as tpl_06d2mfk8r5cx3nd8vt1qa"
-  )]
+  #[arg(value_name = "TEMPLATE", help = "Template ID or alias, such as welcome-email")]
   pub template: String,
 
   #[command(flatten)]
@@ -159,6 +154,9 @@ pub struct InspectArgs {
 
 #[derive(Debug, Args)]
 pub struct ContentArgs {
+  #[arg(long, help = "Readable name to use in place of the ID, such as welcome-email")]
+  pub alias: Option<String>,
+
   #[arg(long, help = "From address, such as \"Acme <hello@acme.com>\"")]
   pub from: Option<String>,
 
@@ -190,10 +188,7 @@ pub struct CreateArgs {
 
 #[derive(Debug, Args)]
 pub struct UpdateArgs {
-  #[arg(
-    value_name = "TEMPLATE",
-    help = "Template ID, such as tpl_06d2mfk8r5cx3nd8vt1qa"
-  )]
+  #[arg(value_name = "TEMPLATE", help = "Template ID or alias, such as welcome-email")]
   pub template: String,
 
   #[arg(long, help = "Template name")]
@@ -204,14 +199,19 @@ pub struct UpdateArgs {
 
   #[command(flatten)]
   pub content: ContentArgs,
+
+  #[arg(long, value_enum, value_name = "FIELD", help = "Clear a field")]
+  pub clear: Vec<ClearField>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum ClearField {
+  Alias,
 }
 
 #[derive(Debug, Args)]
 pub struct PreviewArgs {
-  #[arg(
-    value_name = "TEMPLATE",
-    help = "Template ID, such as tpl_06d2mfk8r5cx3nd8vt1qa"
-  )]
+  #[arg(value_name = "TEMPLATE", help = "Template ID or alias, such as welcome-email")]
   pub template: String,
 
   #[arg(long, help = "Print the plain text instead of the HTML")]
@@ -223,10 +223,7 @@ pub struct PreviewArgs {
 
 #[derive(Debug, Args)]
 pub struct VersionsListArgs {
-  #[arg(
-    value_name = "TEMPLATE",
-    help = "Template ID, such as tpl_06d2mfk8r5cx3nd8vt1qa"
-  )]
+  #[arg(value_name = "TEMPLATE", help = "Template ID or alias, such as welcome-email")]
   pub template: String,
 
   #[command(flatten)]
@@ -235,10 +232,7 @@ pub struct VersionsListArgs {
 
 #[derive(Debug, Args)]
 pub struct RestoreArgs {
-  #[arg(
-    value_name = "TEMPLATE",
-    help = "Template ID, such as tpl_06d2mfk8r5cx3nd8vt1qa"
-  )]
+  #[arg(value_name = "TEMPLATE", help = "Template ID or alias, such as welcome-email")]
   pub template: String,
 
   #[arg(value_name = "VERSION", help = "Version ID, such as ver_06d2mfk8r5cx3nd8vt1qb")]
@@ -289,6 +283,7 @@ async fn create(args: CreateArgs, context: &Context) -> Result<()> {
   let api = context.api().await?.loading("Creating the template…");
   let body = CreateTemplate {
     name: args.name,
+    alias: args.content.alias,
     from: args.content.from,
     reply_to: args.content.reply_to.map(Some),
     subject: Some(args.subject),
@@ -311,8 +306,14 @@ async fn create(args: CreateArgs, context: &Context) -> Result<()> {
 }
 
 async fn update(args: UpdateArgs, context: &Context) -> Result<()> {
+  let alias = if args.clear.contains(&ClearField::Alias) {
+    Some(None)
+  } else {
+    args.content.alias.map(Some)
+  };
   let body = UpdateTemplate {
     name: args.name,
+    alias,
     from: args.content.from,
     reply_to: args.content.reply_to.map(Some),
     subject: args.subject,
@@ -419,13 +420,13 @@ pub async fn delete_document(
   let name = get_name(&document).to_owned();
 
   let consequence = match noun {
-    "template" => "Sends that name it by ID start to fail.",
+    "template" => "Sends that name it by ID or alias start to fail.",
     _ => "This cannot be undone.",
   };
   context.confirm_delete(&format!("Delete {name}?"), consequence)?;
 
   api.delete(&["v1", resource, id]).await?;
-  let result = json!({ "id": id, "name": name, "deleted": true });
+  let result = json!({ "id": get_id(&document), "name": name, "deleted": true });
   context
     .output
     .print_removal(&result, &format!("Deleted {name}"), "id", &[])
