@@ -297,3 +297,56 @@ async fn deletes_a_segment_only_with_yes() {
   assert_eq!(String::from_utf8(output.stdout).unwrap(), "seg_1\n");
   assert!(is_deleted(harness.requests().await));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deletes_a_segment_by_alias() {
+  let harness = Harness::start().await;
+  for selector in ["engaged", "seg_1"] {
+    Mock::given(method("GET"))
+      .and(path(format!("/v1/segments/{selector}")))
+      .respond_with(ResponseTemplate::new(200).set_body_json(segment()))
+      .mount(&harness.server)
+      .await;
+  }
+  Mock::given(method("DELETE"))
+    .and(path("/v1/segments/seg_1"))
+    .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "status": "ok" })))
+    .mount(&harness.server)
+    .await;
+
+  let output = harness
+    .inboxjot()
+    .args(["segments", "delete", "engaged", "--json", "--yes"])
+    .output()
+    .unwrap();
+
+  assert!(output.status.success());
+  assert_eq!(
+    parse_json(&output.stdout),
+    json!({ "id": "seg_1", "name": "Engaged customers", "deleted": true })
+  );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sets_and_clears_a_segment_alias() {
+  let harness = Harness::start().await;
+  Mock::given(method("PATCH"))
+    .and(path("/v1/segments/seg_1"))
+    .respond_with(ResponseTemplate::new(200).set_body_json(segment()))
+    .mount(&harness.server)
+    .await;
+
+  for args in [["--alias", "engaged"], ["--clear", "alias"]] {
+    let output = harness
+      .inboxjot()
+      .args(["segments", "update", "seg_1"])
+      .args(args)
+      .output()
+      .unwrap();
+    assert!(output.status.success());
+  }
+
+  let requests = harness.requests().await;
+  assert_eq!(requests[0].body_json::<Value>().unwrap(), json!({ "alias": "engaged" }));
+  assert_eq!(requests[1].body_json::<Value>().unwrap(), json!({ "alias": null }));
+}

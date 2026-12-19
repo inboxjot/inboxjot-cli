@@ -17,9 +17,10 @@ const LIST_COLUMNS: [Column; 5] = [
   column("Created", "created_at"),
 ];
 
-const DETAIL_ROWS: [Column; 16] = [
+const DETAIL_ROWS: [Column; 17] = [
   column("Name", "name"),
   column("ID", "id"),
+  column("Alias", "alias"),
   column("Brand", "brand_id"),
   column("Description", "description"),
   column("Visibility", "visibility"),
@@ -53,7 +54,7 @@ pub enum TopicsCommand {
     about = "Create a topic",
     after_help = examples!(
       "inboxjot topics create --name \"Product updates\" --double-opt-in true",
-      "inboxjot topics create --name \"Labs news\" --brand \"Acme Labs\"",
+      "inboxjot topics create --name \"Labs news\" --brand \"Acme Labs\" --alias labs-news",
     ),
   )]
   Create(CreateArgs),
@@ -72,7 +73,7 @@ pub enum TopicsCommand {
 
 #[derive(Debug, Args)]
 pub struct TopicArgs {
-  #[arg(value_name = "TOPIC", help = "Topic name or ID")]
+  #[arg(value_name = "TOPIC", help = "Topic name, alias or ID")]
   pub topic: String,
 }
 
@@ -94,7 +95,7 @@ pub struct CreateArgs {
 
 #[derive(Debug, Args)]
 pub struct UpdateArgs {
-  #[arg(value_name = "TOPIC", help = "Topic name or ID")]
+  #[arg(value_name = "TOPIC", help = "Topic name, alias or ID")]
   pub topic: String,
 
   #[arg(long, help = "New topic name")]
@@ -109,6 +110,9 @@ pub struct UpdateArgs {
 
 #[derive(Debug, Args)]
 pub struct TopicFields {
+  #[arg(long, help = "Readable name to use in place of the ID, such as product-updates")]
+  pub alias: Option<String>,
+
   #[arg(long, help = "Description shown on the preference page")]
   pub description: Option<String>,
 
@@ -142,6 +146,7 @@ pub enum Visibility {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum ClearField {
+  Alias,
   Description,
   SenderName,
   SenderEmail,
@@ -182,6 +187,7 @@ async fn create(args: CreateArgs, context: &Context) -> Result<()> {
   let fields = args.fields;
   let body = CreateTopic {
     name: args.name,
+    alias: fields.alias,
     description: fields.description,
     default_subscribed: fields.default_subscribed,
     visibility: fields.visibility.map(to_topic_visibility),
@@ -235,13 +241,29 @@ pub async fn resolve_topic_id(api: &Api, selector: &str) -> Result<String> {
     return Ok(selector.to_owned());
   }
 
+  if let Some(id) = find_id_by_alias(api, "topics", selector).await? {
+    return Ok(id);
+  }
+
   let page = api
     .list(&["v1", "topics"], &(), &Page { all: true, ..Default::default() })
     .await?;
   find_id_by_name(&page, selector).ok_or_else(|| {
-    Error::failed("not_found", format!("No topic is named {selector}."))
+    Error::failed("not_found", format!("No topic has the name or alias {selector}."))
       .with_next("inboxjot topics list", "List the topics")
   })
+}
+
+pub async fn find_id_by_alias(
+  api: &Api,
+  resource: &str,
+  alias: &str,
+) -> Result<Option<String>> {
+  match api.get(&["v1", resource, alias], &()).await {
+    Ok(item) => Ok(item.get("id").and_then(Value::as_str).map(str::to_owned)),
+    Err(error) if error.name == "not_found" => Ok(None),
+    Err(error) => Err(error),
+  }
 }
 
 pub fn find_id_by_name(page: &Value, name: &str) -> Option<String> {
@@ -265,6 +287,7 @@ fn build_update(
 
   UpdateTopic {
     name,
+    alias: clearable(fields.alias, ClearField::Alias),
     description: clearable(fields.description, ClearField::Description),
     default_subscribed: fields.default_subscribed,
     visibility: fields.visibility.map(to_topic_visibility),

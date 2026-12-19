@@ -171,14 +171,14 @@ pub struct ContentArgs {
   )]
   pub html_file: Option<PathBuf>,
 
-  #[arg(long, value_name = "TEMPLATE", help = "Template ID to start from")]
+  #[arg(long, value_name = "TEMPLATE", help = "Template ID or alias to start from")]
   pub template: Option<String>,
 
   #[arg(
     long = "segment",
     value_name = "SEGMENT",
     value_delimiter = ',',
-    help = "Segment ID to send to; repeat it or separate IDs with commas"
+    help = "Segment ID or alias to send to; repeat it or separate them with commas"
   )]
   pub segments: Option<Vec<String>>,
 
@@ -186,11 +186,11 @@ pub struct ContentArgs {
     long = "exclude-segment",
     value_name = "SEGMENT",
     value_delimiter = ',',
-    help = "Segment ID to leave out; repeat it or separate IDs with commas"
+    help = "Segment ID or alias to leave out; repeat it or separate them with commas"
   )]
   pub exclude_segments: Option<Vec<String>>,
 
-  #[arg(long, help = "Topic ID that recipients must be subscribed to")]
+  #[arg(long, help = "Topic ID or alias that recipients must be subscribed to")]
   pub topic: Option<String>,
 }
 

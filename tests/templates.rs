@@ -1,12 +1,12 @@
 mod support;
 
-use serde_json::json;
+use serde_json::{Value, json};
 use wiremock::matchers::{header_exists, method, path, query_param};
 use wiremock::{Mock, ResponseTemplate};
 
 use support::{Harness, parse_json};
 
-fn template() -> serde_json::Value {
+fn template() -> Value {
   json!({
     "id": "tpl_1",
     "name": "Welcome",
@@ -87,7 +87,7 @@ async fn creates_a_template_from_an_html_file() {
   assert_eq!(String::from_utf8(output.stdout).unwrap(), "tpl_1\n");
   let requests = harness.requests().await;
   assert_eq!(
-    requests[0].body_json::<serde_json::Value>().unwrap(),
+    requests[0].body_json::<Value>().unwrap(),
     json!({ "name": "Welcome", "subject": "Hello", "editor": "html", "html": "<p>Hi</p>" })
   );
 }
@@ -109,10 +109,7 @@ async fn updates_only_the_given_fields() {
 
   assert!(output.status.success());
   let requests = harness.requests().await;
-  assert_eq!(
-    requests[0].body_json::<serde_json::Value>().unwrap(),
-    json!({ "subject": "New" })
-  );
+  assert_eq!(requests[0].body_json::<Value>().unwrap(), json!({ "subject": "New" }));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -254,4 +251,58 @@ async fn deletes_a_template_with_yes() {
 
   assert!(output.status.success());
   assert_eq!(String::from_utf8(output.stdout).unwrap(), "tpl_1\n");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sets_and_clears_a_template_alias() {
+  let harness = Harness::start().await;
+  Mock::given(method("PATCH"))
+    .and(path("/v1/templates/tpl_1"))
+    .respond_with(ResponseTemplate::new(200).set_body_json(template()))
+    .mount(&harness.server)
+    .await;
+
+  for args in [["--alias", "welcome-email"], ["--clear", "alias"]] {
+    let output = harness
+      .inboxjot()
+      .args(["templates", "update", "tpl_1"])
+      .args(args)
+      .output()
+      .unwrap();
+    assert!(output.status.success());
+  }
+
+  let requests = harness.requests().await;
+  assert_eq!(
+    requests[0].body_json::<Value>().unwrap(),
+    json!({ "alias": "welcome-email" })
+  );
+  assert_eq!(requests[1].body_json::<Value>().unwrap(), json!({ "alias": null }));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deletes_a_template_by_alias_and_reports_its_id() {
+  let harness = Harness::start().await;
+  Mock::given(method("GET"))
+    .and(path("/v1/templates/welcome-email"))
+    .respond_with(ResponseTemplate::new(200).set_body_json(template()))
+    .mount(&harness.server)
+    .await;
+  Mock::given(method("DELETE"))
+    .and(path("/v1/templates/welcome-email"))
+    .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "status": "ok" })))
+    .mount(&harness.server)
+    .await;
+
+  let output = harness
+    .inboxjot()
+    .args(["templates", "delete", "welcome-email", "--json", "--yes"])
+    .output()
+    .unwrap();
+
+  assert!(output.status.success());
+  assert_eq!(
+    parse_json(&output.stdout),
+    json!({ "id": "tpl_1", "name": "Welcome", "deleted": true })
+  );
 }

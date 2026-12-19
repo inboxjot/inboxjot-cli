@@ -15,7 +15,7 @@ use crate::ui::mark::Mark;
 pub struct PullArgs {
   #[arg(
     value_name = "TEMPLATE",
-    help = "Pull only these templates, by name, folder name or ID"
+    help = "Pull only these templates, by name, folder name, alias or ID"
   )]
   pub names: Vec<String>,
 
@@ -110,6 +110,7 @@ fn select_templates<'a>(
     let id = read(item, "id");
     let title = read(item, "name");
     id == name
+      || item.get("alias").and_then(Value::as_str) == Some(name)
       || title.eq_ignore_ascii_case(name)
       || folder::get_free_name(title, id, &[]) == name
       || folders

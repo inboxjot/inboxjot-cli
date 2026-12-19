@@ -195,3 +195,51 @@ async fn deletes_a_topic_only_with_yes() {
   );
   assert!(is_deleted(harness.requests().await));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn finds_a_topic_by_alias_before_its_name() {
+  let harness = Harness::start().await;
+  mount_topics(&harness).await;
+  for alias in ["product-updates", "top_1"] {
+    Mock::given(method("GET"))
+      .and(path(format!("/v1/topics/{alias}")))
+      .respond_with(ResponseTemplate::new(200).set_body_json(topic()))
+      .mount(&harness.server)
+      .await;
+  }
+
+  let output = harness
+    .inboxjot()
+    .args(["topics", "inspect", "product-updates", "--json"])
+    .output()
+    .unwrap();
+
+  assert!(output.status.success());
+  assert_eq!(parse_json(&output.stdout), topic());
+  let requests = harness.requests().await;
+  assert!(requests.iter().all(|request| request.url.path() != "/v1/topics"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sets_and_clears_a_topic_alias() {
+  let harness = Harness::start().await;
+  Mock::given(method("PATCH"))
+    .and(path("/v1/topics/top_1"))
+    .respond_with(ResponseTemplate::new(200).set_body_json(topic()))
+    .mount(&harness.server)
+    .await;
+
+  for args in [["--alias", "news"], ["--clear", "alias"]] {
+    let output = harness
+      .inboxjot()
+      .args(["topics", "update", "top_1"])
+      .args(args)
+      .output()
+      .unwrap();
+    assert!(output.status.success());
+  }
+
+  let requests = harness.requests().await;
+  assert_eq!(requests[0].body_json::<Value>().unwrap(), json!({ "alias": "news" }));
+  assert_eq!(requests[1].body_json::<Value>().unwrap(), json!({ "alias": null }));
+}
