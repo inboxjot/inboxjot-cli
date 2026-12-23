@@ -24,18 +24,19 @@ A `forward` inbox sends nothing until someone at `forward_to` clicks the confirm
 
 ## Messages
 
-| Call                                                        | Effect                                                                                     |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `GET /v1/messages`                                          | Newest first. Filter by `status` (comma-separated), `inbox_id`, `tag` or `search`.         |
-| `GET /v1/messages/{message_id}`                             | Body, headers, attachments, SPF/DKIM/DMARC, spam and virus verdicts, webhook deliveries.   |
-| `PATCH /v1/messages/{message_id}`                           | `add_tags` and `remove_tags`. A tag is 1 to 64 of `a-z 0-9 - _ . :`, at most 20 a message. |
-| `GET /v1/messages/tags`                                     | Up to 50 tags in use, most used first.                                                     |
-| `GET /v1/messages/{message_id}/timeline`                    | What happened to the message and its thread, newest first.                                 |
-| `POST /v1/messages/{message_id}/release`                    | Delivers a held message like a new one and sends `email.received`.                         |
-| `POST /v1/messages/{message_id}/reply`                      | `202 Accepted`. `from` on a verified domain, `text` or `html`, `reply_all`. Same thread.   |
-| `/v1/messages/{message_id}/notes`                           | List, create, update and delete notes. The API changes only notes that the API wrote.      |
-| `GET /v1/messages/{message_id}/raw`                         | `302` to a link to the `.eml` file that works for 10 minutes.                              |
-| `GET /v1/messages/{message_id}/attachments/{attachment_id}` | `302` to a link to the file that works for 10 minutes. A blocked file answers `403`.       |
+| Call                                                        | Effect                                                                                         |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `GET /v1/messages`                                          | Newest first, or oldest with `direction=asc`. Filter by `status`, `inbox_id`, `tag`, `search`. |
+| `GET /v1/messages/{message_id}`                             | Body, headers, attachments, SPF/DKIM/DMARC, spam and virus verdicts, webhook deliveries.       |
+| `PATCH /v1/messages/{message_id}`                           | `add_tags` and `remove_tags`. A tag is 1 to 64 of `a-z 0-9 - _ . :`, at most 20 a message.     |
+| `GET /v1/messages/tags`                                     | Up to 50 tags in use, most used first.                                                         |
+| `GET /v1/messages/{message_id}/timeline`                    | What happened to the message and its thread, newest first.                                     |
+| `POST /v1/messages/{message_id}/release`                    | Delivers a held message like a new one and sends `email.received`.                             |
+| `POST /v1/messages/{message_id}/retry`                      | Delivers a failed or retrying message now, to where its inbox points.                          |
+| `POST /v1/messages/{message_id}/reply`                      | `202 Accepted`. `from` on a verified domain, `text` or `html`, `reply_all`. Same thread.       |
+| `/v1/messages/{message_id}/notes`                           | List, create, update and delete notes. The API changes only notes that the API wrote.          |
+| `GET /v1/messages/{message_id}/raw`                         | `302` to a link to the `.eml` file that works for 10 minutes.                                  |
+| `GET /v1/messages/{message_id}/attachments/{attachment_id}` | `302` to a link to the file that works for 10 minutes. A blocked file answers `403`.           |
 
 Threads: `GET /v1/threads` and `GET /v1/threads/{thread_id}`. A thread holds received messages (`msg_`) and the replies sent with Reply (`eml_`).
 

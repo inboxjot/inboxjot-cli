@@ -111,6 +111,11 @@ pub enum MessagesCommand {
   )]
   Release(MessageArgs),
   #[command(
+    about = "Deliver a failed or retrying message now",
+    after_help = examples!("inboxjot messages retry msg_123"),
+  )]
+  Retry(MessageArgs),
+  #[command(
     about = "Reply to the sender of a message",
     after_help = examples!(
       "inboxjot messages reply msg_123 --from support@acme.dev --text \"Thanks, we are on it.\"",
@@ -264,6 +269,7 @@ pub async fn run(command: MessagesCommand, context: &Context) -> Result<()> {
     MessagesCommand::Tag(args) => tag(args, context).await,
     MessagesCommand::Notes(command) => notes::run(command, context).await,
     MessagesCommand::Release(args) => release(&args, context).await,
+    MessagesCommand::Retry(args) => retry(&args, context).await,
     MessagesCommand::Reply(args) => reply(args, context).await,
     MessagesCommand::Raw(args) => download_raw(&args, context).await,
     MessagesCommand::Attachments(AttachmentsCommand::Download(args)) => {
@@ -397,6 +403,23 @@ async fn release(args: &MessageArgs, context: &Context) -> Result<()> {
   context.output.print_result(
     &message,
     &format!("Released {}", args.id),
+    "id",
+    &[column("Status", "status")],
+  )
+}
+
+async fn retry(args: &MessageArgs, context: &Context) -> Result<()> {
+  context.confirm(&format!(
+    "Retry {}? Inboxjot delivers it to the current destination of its inbox.",
+    args.id
+  ))?;
+
+  let api = context.api().await?.loading("Retrying the message…");
+  let message = api.post(&["v1", "messages", &args.id, "retry"], &()).await?;
+
+  context.output.print_result(
+    &message,
+    &format!("Retried {}", args.id),
     "id",
     &[column("Status", "status")],
   )
