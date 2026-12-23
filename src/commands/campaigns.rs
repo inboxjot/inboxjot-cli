@@ -354,7 +354,7 @@ async fn update(args: UpdateArgs, context: &Context) -> Result<()> {
 async fn send_test(args: TestArgs, context: &Context) -> Result<()> {
   let api = context.api().await?.loading("Sending a test email…");
   let headline = format!("Sent a test to {}", args.to.join(", "));
-  let body = SendTestCampaign { to: args.to };
+  let body = SendTestCampaign { to: args.to, ..Default::default() };
   let queued = api.post(&["v1", "campaigns", &args.campaign, "test"], &body).await?;
 
   if context.output.is_json() {
@@ -381,7 +381,7 @@ async fn send(args: SendArgs, context: &Context) -> Result<()> {
     Some(at) => format!("Scheduled {name} for {at}"),
     None => format!("Sending {name}"),
   };
-  let body = SendCampaign { scheduled_at: args.at };
+  let body = SendCampaign { scheduled_at: args.at, ..Default::default() };
   let sent = api.post(&["v1", "campaigns", &args.campaign, "send"], &body).await?;
   context
     .output
@@ -520,11 +520,11 @@ fn to_campaign_input(
     subject: content.subject,
     preheader: content.preheader,
     html: content.html_file.as_deref().map(read_text_file).transpose()?,
-    content: None,
     template_id: content.template.map(Some),
     include_segment_ids: content.segments,
     exclude_segment_ids: content.exclude_segments,
     topic_id: content.topic,
+    ..Default::default()
   })
 }
 

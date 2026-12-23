@@ -288,7 +288,6 @@ async fn create(args: CreateArgs, context: &Context) -> Result<()> {
   let fields = args.fields;
   let body = CreateContact {
     email: args.email,
-    user_id: None,
     first_name: fields.first_name,
     last_name: fields.last_name,
     language: fields.language,
@@ -296,6 +295,7 @@ async fn create(args: CreateArgs, context: &Context) -> Result<()> {
     properties: to_properties(fields.properties),
     subscribed: fields.subscribed,
     segment_ids: (!segment_ids.is_empty()).then_some(segment_ids),
+    ..Default::default()
   };
   let contact = api.post(&["v1", "contacts"], &body).await?;
 
@@ -460,16 +460,15 @@ fn build_update(
   };
 
   UpdateContact {
-    user_id: None,
     first_name: clearable(fields.first_name, ClearField::FirstName),
     last_name: clearable(fields.last_name, ClearField::LastName),
     language: fields.language,
     notes: clearable(fields.notes, ClearField::Notes),
     properties: to_properties(fields.properties),
     subscribed: fields.subscribed,
-    segment_ids: None,
     topics: (!topics.is_empty()).then_some(topics),
     brands: (!brands.is_empty()).then_some(brands),
+    ..Default::default()
   }
 }
 

@@ -296,6 +296,7 @@ fn build_update(
     sender_name: clearable(fields.sender_name, ClearField::SenderName),
     sender_email: clearable(fields.sender_email, ClearField::SenderEmail),
     redirect_url: clearable(fields.redirect_url, ClearField::RedirectUrl),
+    ..Default::default()
   }
 }
 
