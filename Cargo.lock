@@ -1452,9 +1452,9 @@ dependencies = [
 
 [[package]]
 name = "inboxjot"
-version = "0.9.0"
+version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f7ba449b3b512cca0877ab64d29ac89c2912d4cd879ea83c9f35c465f2178f9"
+checksum = "0f6bb065fa726b7b9b2dfa43ea54b552f14ea718d0e26e9740f0412f4c2503f6"
 dependencies = [
  "base64 0.22.1",
  "hmac",
