@@ -509,3 +509,47 @@ async fn stops_waiting_for_an_export_at_the_timeout() {
   assert_eq!(output.status.code(), Some(1));
   assert_eq!(parse_json(&output.stderr)["error"]["name"], "timeout");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sets_and_clears_the_time_zone_of_a_contact() {
+  let harness = Harness::start().await;
+  Mock::given(method("POST"))
+    .and(path("/v1/contacts"))
+    .respond_with(ResponseTemplate::new(201).set_body_json(contact()))
+    .mount(&harness.server)
+    .await;
+  Mock::given(method("PATCH"))
+    .and(path("/v1/contacts/jane@example.com"))
+    .respond_with(ResponseTemplate::new(200).set_body_json(contact()))
+    .mount(&harness.server)
+    .await;
+
+  let created = harness
+    .inboxjot()
+    .args(["contacts", "create", "--email", "jane@example.com"])
+    .args(["--timezone", "Asia/Dhaka"])
+    .output()
+    .unwrap();
+  let cleared = harness
+    .inboxjot()
+    .args(["contacts", "update", "jane@example.com", "--clear", "timezone"])
+    .output()
+    .unwrap();
+
+  assert!(created.status.success());
+  assert!(cleared.status.success());
+  let bodies: Vec<Value> = harness
+    .requests()
+    .await
+    .iter()
+    .filter(|request| request.method.as_str() != "GET")
+    .map(|request| request.body_json().unwrap())
+    .collect();
+  assert_eq!(
+    bodies,
+    [
+      json!({ "email": "jane@example.com", "timezone": "Asia/Dhaka" }),
+      json!({ "timezone": null }),
+    ]
+  );
+}

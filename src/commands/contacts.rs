@@ -29,13 +29,14 @@ const LIST_COLUMNS: [Column; 5] = [
   column("Added", "created_at"),
 ];
 
-const DETAIL_ROWS: [Column; 11] = [
+const DETAIL_ROWS: [Column; 12] = [
   column("Email", "email"),
   column("ID", "id"),
   column("First name", "first_name"),
   column("Last name", "last_name"),
   status_column("Status", "status"),
   column("Language", "language"),
+  column("Time zone", "timezone"),
   column("Segments", "segment_names"),
   column("Topics", "topic_names"),
   column("Brands", "brand_names"),
@@ -189,6 +190,9 @@ pub struct ContactFields {
   #[arg(long, help = "Language code, such as en or pt-BR")]
   pub language: Option<String>,
 
+  #[arg(long, help = "Time zone name, such as America/New_York")]
+  pub timezone: Option<String>,
+
   #[arg(long, help = "Private notes")]
   pub notes: Option<String>,
 
@@ -216,6 +220,7 @@ pub enum Status {
 pub enum ClearField {
   FirstName,
   LastName,
+  Timezone,
   Notes,
 }
 
@@ -291,6 +296,7 @@ async fn create(args: CreateArgs, context: &Context) -> Result<()> {
     first_name: fields.first_name,
     last_name: fields.last_name,
     language: fields.language,
+    timezone: fields.timezone,
     notes: fields.notes,
     properties: to_properties(fields.properties),
     subscribed: fields.subscribed,
@@ -463,6 +469,7 @@ fn build_update(
     first_name: clearable(fields.first_name, ClearField::FirstName),
     last_name: clearable(fields.last_name, ClearField::LastName),
     language: fields.language,
+    timezone: clearable(fields.timezone, ClearField::Timezone),
     notes: clearable(fields.notes, ClearField::Notes),
     properties: to_properties(fields.properties),
     subscribed: fields.subscribed,
