@@ -10,8 +10,6 @@ fn key() -> Value {
   json!({
     "id": "api_1",
     "name": "Production",
-    "prefix": "ibx",
-    "short_token": "ab12cd34",
     "status": "active",
     "permission": "sending",
     "domain_id": null,
@@ -24,7 +22,7 @@ fn key() -> Value {
 
 fn created_key() -> Value {
   let mut key = key();
-  key["long_token"] = json!("longsecretlongsecret");
+  key["token"] = json!("ibx_ab12cd34_longsecretlongsecret");
   key
 }
 
@@ -51,7 +49,7 @@ async fn lists_keys_with_the_browser_login() {
   assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
   assert_eq!(
     String::from_utf8(output.stdout).unwrap(),
-    "ID\tName\tToken\tPermission\tDomain\tLast used\tCreated\napi_1\tProduction\tab12cd34\tsending\t\t\t2026-11-01T10:00:00Z\n"
+    "ID\tName\tPermission\tDomain\tLast used\tCreated\napi_1\tProduction\tsending\t\t\t2026-11-01T10:00:00Z\n"
   );
 }
 
