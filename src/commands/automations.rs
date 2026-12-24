@@ -218,14 +218,15 @@ async fn update(args: &UpdateArgs, context: &Context) -> Result<()> {
     if error.name != "contacts_waiting" {
       return error;
     }
-    error.with_next(
-      format!(
-        "inboxjot automations update {} --file {} --exit-waiting-contacts",
-        args.id,
-        args.file.display()
-      ),
-      "Remove the steps anyway",
-    )
+    let mut command = format!(
+      "inboxjot automations update {} --file {} --exit-waiting-contacts",
+      args.id,
+      args.file.display()
+    );
+    if let Some(etag) = &args.if_match {
+      command.push_str(&format!(" --if-match '{etag}'"));
+    }
+    error.with_next(command, "Remove the steps anyway")
   })?;
 
   let name = automation.get("name").and_then(Value::as_str).unwrap_or(&args.id);

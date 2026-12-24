@@ -199,11 +199,12 @@ async fn names_the_flag_that_removes_steps_with_waiting_contacts() {
   let output = harness
     .inboxjot()
     .args(["automations", "update", "aut_1", "--file", file.to_str().unwrap()])
+    .args(["--if-match", "\"v1\""])
     .output()
     .unwrap();
 
   assert!(!output.status.success());
   let stderr = String::from_utf8_lossy(&output.stderr);
   assert!(stderr.contains("2 contacts wait at a step"), "{stderr}");
-  assert!(stderr.contains("--exit-waiting-contacts"), "{stderr}");
+  assert!(stderr.contains("--exit-waiting-contacts --if-match '\"v1\"'"), "{stderr}");
 }
