@@ -120,3 +120,90 @@ async fn turns_an_automation_on_and_off() {
     .collect();
   assert_eq!(bodies, [json!({ "status": "on" }), json!({ "status": "off" })]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn creates_updates_and_deletes_an_automation() {
+  let harness = Harness::start().await;
+  let file = harness.config_dir.path().join("welcome.json");
+  let input = json!({
+    "name": "Welcome",
+    "steps": { "s1": { "id": "s1", "type": "wait", "amount": 1, "unit": "days", "next": null } },
+    "first_step_id": "s1"
+  });
+  std::fs::write(&file, input.to_string()).unwrap();
+  Mock::given(method("POST"))
+    .and(path("/v1/automations"))
+    .respond_with(ResponseTemplate::new(201).set_body_json(automation("draft")))
+    .mount(&harness.server)
+    .await;
+  Mock::given(method("GET"))
+    .and(path("/v1/automations/aut_1"))
+    .respond_with(ResponseTemplate::new(200).set_body_json(automation("off")))
+    .mount(&harness.server)
+    .await;
+  Mock::given(method("PATCH"))
+    .and(path("/v1/automations/aut_1"))
+    .respond_with(ResponseTemplate::new(200).set_body_json(automation("off")))
+    .mount(&harness.server)
+    .await;
+  Mock::given(method("DELETE"))
+    .and(path("/v1/automations/aut_1"))
+    .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "status": "ok" })))
+    .mount(&harness.server)
+    .await;
+
+  let file = file.to_str().unwrap();
+  let update = ["automations", "update", "aut_1", "--file", file];
+  for args in [
+    vec!["automations", "create", "--file", file],
+    update.to_vec(),
+    [&update[..], &["--exit-waiting-contacts", "--if-match", "\"v1\""]].concat(),
+    vec!["automations", "delete", "aut_1", "--yes"],
+  ] {
+    let output = harness.inboxjot().args(args).output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(String::from_utf8(output.stdout).unwrap(), "aut_1\n");
+  }
+
+  let requests = harness.requests().await;
+  let writes: Vec<_> = requests
+    .iter()
+    .filter(|request| request.method.as_str() != "GET")
+    .collect();
+  assert_eq!(writes[0].body_json::<Value>().unwrap(), input);
+  assert_eq!(writes[1].body_json::<Value>().unwrap(), input);
+  assert!(!writes[1].headers.contains_key("if-match"));
+  let mut confirmed = input.clone();
+  confirmed["exit_waiting_contacts"] = json!(true);
+  assert_eq!(writes[2].body_json::<Value>().unwrap(), confirmed);
+  assert_eq!(writes[2].headers["if-match"], "\"v1\"");
+  assert_eq!(writes[3].method.as_str(), "DELETE");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn names_the_flag_that_removes_steps_with_waiting_contacts() {
+  let harness = Harness::start().await;
+  let file = harness.config_dir.path().join("welcome.json");
+  std::fs::write(&file, r#"{"steps":{}}"#).unwrap();
+  Mock::given(method("PATCH"))
+    .and(path("/v1/automations/aut_1"))
+    .respond_with(ResponseTemplate::new(409).set_body_json(json!({
+      "name": "contacts_waiting",
+      "status": 409,
+      "message": "2 contacts wait at a step that this update removes",
+      "errors": [{ "message": "2 contacts wait at this step", "location": "steps.s1" }]
+    })))
+    .mount(&harness.server)
+    .await;
+
+  let output = harness
+    .inboxjot()
+    .args(["automations", "update", "aut_1", "--file", file.to_str().unwrap()])
+    .output()
+    .unwrap();
+
+  assert!(!output.status.success());
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(stderr.contains("2 contacts wait at a step"), "{stderr}");
+  assert!(stderr.contains("--exit-waiting-contacts"), "{stderr}");
+}

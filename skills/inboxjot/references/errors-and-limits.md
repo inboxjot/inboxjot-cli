@@ -34,8 +34,9 @@ Every error has the same JSON body:
 | 403    | `limit_exceeded`                 | The plan's emails for this period are used up, or a workspace limit is reached, such as 100 topics.                   | No                       |
 | 404    | `not_found`                      | The object is not in this workspace.                                                                                  | No                       |
 | 409    | `conflict`                       | The object is in the wrong state, or the name is taken.                                                               | No                       |
+| 409    | `contacts_waiting`               | The update removes an automation step where contacts wait. Send `exit_waiting_contacts: true` to let them leave.      | No                       |
 | 409    | `concurrent_idempotent_requests` | A request with this key is still running.                                                                             | Yes, after 1 second      |
-| 412    | `precondition_failed`            | The template changed after the `etag` sent in `If-Match`. Read it again before you retry.                             | No                       |
+| 412    | `precondition_failed`            | The template or automation changed after the `etag` sent in `If-Match`. Read it again before you retry.               | No                       |
 | 413    | `payload_too_large`              | Over 45 MB for Send Email, 10 MB for Send Batch, 2 MB for other routes.                                               | No                       |
 | 422    | `invalid_idempotent_request`     | The key was used with a different request.                                                                            | No                       |
 | 429    | `rate_limit_exceeded`            | Over 10 requests per second for the key, or over a daily sending limit set for the workspace.                         | Yes, after `Retry-After` |

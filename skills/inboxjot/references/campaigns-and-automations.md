@@ -69,15 +69,52 @@ Inboxjot adds your postal address and an unsubscribe link to the footer when the
 
 ## Automations
 
-Automations are built in the dashboard. Your code feeds them through contacts, topics, segments and `POST /v1/events`.
+Build automations in the dashboard, or with the API or MCP. Your code feeds them through contacts, topics, segments and `POST /v1/events`.
 
 | Call (Full key)                               | Effect                                                                                                          |
 | --------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
 | `GET /v1/automations`                         | Lists automations with their trigger, status and counts.                                                        |
-| `GET /v1/automations/{automation_id}`         | Reads one automation with its steps, exit rules, counts and problems.                                           |
+| `POST /v1/automations`                        | Creates an automation as a draft: `name`, `trigger`, `steps`, `first_step_id`, `exit`, `allow_reentry`.         |
+| `GET /v1/automations/{automation_id}`         | Reads one automation with its steps, exit rules, counts, problems and `etag`.                                   |
+| `PATCH /v1/automations/{automation_id}`       | Changes only the fields you send. `steps` replaces every step.                                                  |
+| `DELETE /v1/automations/{automation_id}`      | Deletes the automation and its runs. Turn it off first.                                                         |
 | `POST /v1/automations/{automation_id}/status` | `status`: `on` or `off`. Turning on fails with `400 validation_error` when the trigger or a step is incomplete. |
 
-The MCP tools are `list_automations` and `set_automation_status`. Automation status is `draft`, `on` or `off`. An automation starts runs only while it is on.
+The MCP tools are `list_automations`, `get_automation`, `create_automation`, `update_automation`, `delete_automation` and `set_automation_status`. Automation status is `draft`, `on` or `off`. An automation starts runs only while it is on.
+
+### Create and Update
+
+```json
+{
+  "name": "Welcome series",
+  "trigger": { "type": "event", "event": "user.created" },
+  "first_step_id": "s1",
+  "steps": {
+    "s1": {
+      "id": "s1",
+      "type": "send_email",
+      "template_id": "tpl_123",
+      "from": "",
+      "subject": "",
+      "next": "s2"
+    },
+    "s2": {
+      "id": "s2",
+      "type": "wait",
+      "amount": 2,
+      "unit": "days",
+      "next": null
+    }
+  }
+}
+```
+
+- `steps` maps each step id to its step. The `id` of a step is the same as its key, and `next` names the step after it, or `null` to end the run.
+- An empty `from` or `subject` uses the one of the template.
+- Steps that do not connect return `400 validation_error`, and `errors` lists every problem with its location, such as `steps.s1.next`.
+- `problems` in the response lists what to fix before the automation can turn on.
+- To edit steps, read the automation, change its steps and send them all back. Send the `etag` you read in `If-Match`, so the update fails with `412 precondition_failed` when someone changed the automation in between.
+- Keep the ids of the steps that stay. When an update removes a step where contacts wait, it fails with `409 contacts_waiting`. Send `exit_waiting_contacts: true` to let those contacts leave.
 
 ### Triggers
 
@@ -103,7 +140,7 @@ The MCP tools are `list_automations` and `set_automation_status`. Automation sta
 
 - Up to 100 steps.
 - Condition rules in Check If can use contact fields, `segment`, `topic`, `event.<name>` for past events (also `happened` and `not_happened`), `data.<path>` for the event properties of the trigger, and `step.<id>` with `opened`, `not_opened`, `clicked` or `not_clicked` for an email this automation sent.
-- Turn the automation off to change the trigger or steps. Runs pause while it is off and continue when it is on again.
+- Turn the automation off to change the trigger, steps or exit rules. Runs pause while it is off and continue when it is on again.
 
 ### Exit Rules
 
@@ -132,4 +169,4 @@ Run status is `active` (In Progress), `completed`, `exited` or `failed`.
 
 ## Over MCP
 
-`create_campaign` makes a draft only. `send_test_campaign` sends a test to up to 5 addresses. There is no MCP tool that sends or schedules a campaign. The user does that in the dashboard, or code calls Send Campaign. See [mcp.md](mcp.md) for editing live content.
+`create_campaign` makes a draft only. `send_test_campaign` sends a test to up to 5 addresses. `send_campaign` sends or schedules it. Call it only after the user confirms the audience, content and time. See [mcp.md](mcp.md) for editing live content.

@@ -1,10 +1,13 @@
+use std::path::{Path, PathBuf};
+
 use clap::{Args, Subcommand, ValueEnum};
 use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::cli::ListArgs;
+use crate::commands::templates::{delete_document, read_text_file, require_change};
 use crate::context::Context;
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::output::{Column, column};
 
 const LIST_COLUMNS: [Column; 7] = [
@@ -46,6 +49,23 @@ pub enum AutomationsCommand {
   )]
   Inspect(AutomationArgs),
   #[command(
+    about = "Create an automation as a draft from a JSON file",
+    after_help = examples!(
+      "inboxjot automations create --file welcome.json",
+      "inboxjot automations create --file - < welcome.json",
+    ),
+  )]
+  Create(CreateArgs),
+  #[command(
+    about = "Change an automation from a JSON file",
+    long_about = "Change an automation from a JSON file. Only the fields in the file change, but steps replaces every step. Turn the automation off before you change its trigger, steps or exit rules.",
+    after_help = examples!(
+      "inboxjot automations inspect aut_123 --json > welcome.json",
+      "inboxjot automations update aut_123 --file welcome.json",
+    ),
+  )]
+  Update(UpdateArgs),
+  #[command(
     about = "Turn an automation on",
     after_help = examples!("inboxjot automations enable aut_123 --yes"),
   )]
@@ -55,6 +75,12 @@ pub enum AutomationsCommand {
     after_help = examples!("inboxjot automations disable aut_123"),
   )]
   Disable(AutomationArgs),
+  #[command(
+    about = "Delete an automation that is off",
+    after_help = examples!("inboxjot automations delete aut_123"),
+    alias = "rm",
+  )]
+  Delete(AutomationArgs),
 }
 
 #[derive(Debug, Args)]
@@ -75,6 +101,42 @@ pub struct AutomationArgs {
   pub id: String,
 }
 
+#[derive(Debug, Args)]
+pub struct CreateArgs {
+  #[arg(
+    long,
+    value_name = "PATH",
+    help = "Read the automation as JSON from this file, or - for stdin"
+  )]
+  pub file: PathBuf,
+}
+
+#[derive(Debug, Args)]
+pub struct UpdateArgs {
+  #[arg(value_name = "AUTOMATION_ID", help = "Automation ID")]
+  pub id: String,
+
+  #[arg(
+    long,
+    value_name = "PATH",
+    help = "Read the changes as JSON from this file, or - for stdin"
+  )]
+  pub file: PathBuf,
+
+  #[arg(
+    long,
+    value_name = "ETAG",
+    help = "Change it only when it still has this etag from inspect --json"
+  )]
+  pub if_match: Option<String>,
+
+  #[arg(
+    long,
+    help = "Remove steps where contacts wait. They leave when the automation turns on again"
+  )]
+  pub exit_waiting_contacts: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
@@ -93,8 +155,13 @@ pub async fn run(command: AutomationsCommand, context: &Context) -> Result<()> {
   match command {
     AutomationsCommand::List(args) => list(&args, context).await,
     AutomationsCommand::Inspect(args) => inspect(&args, context).await,
+    AutomationsCommand::Create(args) => create(&args, context).await,
+    AutomationsCommand::Update(args) => update(&args, context).await,
     AutomationsCommand::Enable(args) => set_status(&args, "on", context).await,
     AutomationsCommand::Disable(args) => set_status(&args, "off", context).await,
+    AutomationsCommand::Delete(args) => {
+      delete_document("automations", "automation", &args.id, context).await
+    }
   }
 }
 
@@ -117,6 +184,64 @@ async fn inspect(args: &AutomationArgs, context: &Context) -> Result<()> {
     print_problems(&automation, context);
   }
   Ok(())
+}
+
+async fn create(args: &CreateArgs, context: &Context) -> Result<()> {
+  let body = read_automation(&args.file)?;
+  let api = context.api().await?.loading("Creating the automation…");
+  let automation = api.post(&["v1", "automations"], &body).await?;
+
+  let id = automation.get("id").and_then(Value::as_str).unwrap_or_default();
+  let name = automation.get("name").and_then(Value::as_str).unwrap_or(id);
+  context
+    .output
+    .print_result(&automation, &format!("Created {name}"), "id", &[])?;
+  context
+    .output
+    .next("Check it, then turn it on:", &format!("inboxjot automations enable {id}"));
+  Ok(())
+}
+
+async fn update(args: &UpdateArgs, context: &Context) -> Result<()> {
+  let mut body = read_automation(&args.file)?;
+  require_change(&body)?;
+  if args.exit_waiting_contacts {
+    body["exit_waiting_contacts"] = Value::Bool(true);
+  }
+
+  let api = context.api().await?.loading("Saving the automation…");
+  let url = ["v1", "automations", &args.id];
+  let result = match &args.if_match {
+    Some(etag) => api.patch_if_match(&url, &body, etag).await,
+    None => api.patch(&url, &body).await,
+  };
+  let automation = result.map_err(|error| {
+    if error.name != "contacts_waiting" {
+      return error;
+    }
+    error.with_next(
+      format!(
+        "inboxjot automations update {} --file {} --exit-waiting-contacts",
+        args.id,
+        args.file.display()
+      ),
+      "Remove the steps anyway",
+    )
+  })?;
+
+  let name = automation.get("name").and_then(Value::as_str).unwrap_or(&args.id);
+  context
+    .output
+    .print_result(&automation, &format!("Updated {name}"), "id", &[])
+}
+
+fn read_automation(path: &Path) -> Result<Value> {
+  let body: Value = serde_json::from_str(&read_text_file(path)?)?;
+  if !body.is_object() {
+    return Err(Error::usage("invalid_input", "The file must hold a JSON object."));
+  }
+
+  Ok(body)
 }
 
 async fn set_status(
