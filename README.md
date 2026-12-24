@@ -36,6 +36,7 @@ inboxjot send --from hi@acme.com --to delivered@inboxjot.dev --subject "It works
 | `domains` | Add, verify and inspect domains |
 | `inboxes`, `messages` | Receive email, then read, tag, note, release and reply to it |
 | `contacts`, `segments`, `brands`, `topics`, `events` | Manage your audience and track events |
+| `suppressions`, `blocked-patterns` | Stop sending to an address, or to every address that matches a pattern |
 | `templates`, `campaigns`, `automations` | Manage content and sending |
 | `webhooks`, `listen`, `trigger` | Manage webhooks and forward live events to localhost |
 | `api-keys`, `logs`, `stats` | Keys, request logs and sending stats |

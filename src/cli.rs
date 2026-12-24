@@ -3,9 +3,10 @@ use clap::{Args, Parser, Subcommand};
 
 use crate::api::Page;
 use crate::commands::{
-  agent, api, api_keys, auth, automations, brands, campaigns, completion, contacts, docs,
-  domains, emails, events, help, images, inboxes, init, listen, logs, messages, open,
-  segments, stats, suppressions, templates, topics, trigger, webhooks,
+  agent, api, api_keys, auth, automations, blocked_patterns, brands, campaigns,
+  completion, contacts, docs, domains, emails, events, help, images, inboxes, init,
+  listen, logs, messages, open, segments, stats, suppressions, templates, topics,
+  trigger, webhooks,
 };
 use crate::context::Context;
 
@@ -180,10 +181,16 @@ pub enum Command {
   Campaigns(campaigns::CampaignsCommand),
   #[command(subcommand, about = "Upload and manage hosted images")]
   Images(images::ImagesCommand),
-  #[command(subcommand, about = "Turn automations on and off")]
+  #[command(subcommand, about = "Manage automations")]
   Automations(automations::AutomationsCommand),
   #[command(subcommand, about = "Manage suppressed email addresses")]
   Suppressions(suppressions::SuppressionsCommand),
+  #[command(
+    subcommand,
+    name = "blocked-patterns",
+    about = "Block recipients by address pattern"
+  )]
+  BlockedPatterns(blocked_patterns::BlockedPatternsCommand),
   #[command(
     about = "Show sending stats for the workspace",
     after_help = examples!(

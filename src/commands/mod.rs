@@ -3,6 +3,7 @@ pub mod api;
 pub mod api_keys;
 pub mod auth;
 pub mod automations;
+pub mod blocked_patterns;
 pub mod brands;
 pub mod campaigns;
 pub mod completion;
@@ -64,6 +65,7 @@ pub async fn run(command: Command, context: &Context) -> Result<()> {
     Command::Trigger(args) => trigger::run(args, context).await,
     Command::Automations(command) => automations::run(command, context).await,
     Command::Suppressions(command) => suppressions::run(command, context).await,
+    Command::BlockedPatterns(command) => blocked_patterns::run(command, context).await,
     Command::Stats(args) => stats::run(&args, context).await,
     Command::ApiKeys(command) => api_keys::run(command, context).await,
     Command::Logs(command) => logs::run(command, context).await,
