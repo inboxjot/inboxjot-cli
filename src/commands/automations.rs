@@ -1,13 +1,13 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use clap::{Args, Subcommand, ValueEnum};
 use serde::Serialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::cli::ListArgs;
-use crate::commands::templates::{delete_document, read_text_file, require_change};
+use crate::commands::templates::{delete_document, read_text_file};
 use crate::context::Context;
-use crate::error::{Error, Result};
+use crate::error::Result;
 use crate::output::{Column, column};
 
 const LIST_COLUMNS: [Column; 7] = [
@@ -187,7 +187,7 @@ async fn inspect(args: &AutomationArgs, context: &Context) -> Result<()> {
 }
 
 async fn create(args: &CreateArgs, context: &Context) -> Result<()> {
-  let body = read_automation(&args.file)?;
+  let body: Map<String, Value> = serde_json::from_str(&read_text_file(&args.file)?)?;
   let api = context.api().await?.loading("Creating the automation…");
   let automation = api.post(&["v1", "automations"], &body).await?;
 
@@ -203,10 +203,9 @@ async fn create(args: &CreateArgs, context: &Context) -> Result<()> {
 }
 
 async fn update(args: &UpdateArgs, context: &Context) -> Result<()> {
-  let mut body = read_automation(&args.file)?;
-  require_change(&body)?;
+  let mut body: Map<String, Value> = serde_json::from_str(&read_text_file(&args.file)?)?;
   if args.exit_waiting_contacts {
-    body["exit_waiting_contacts"] = Value::Bool(true);
+    body.insert("exit_waiting_contacts".to_owned(), Value::Bool(true));
   }
 
   let api = context.api().await?.loading("Saving the automation…");
@@ -233,15 +232,6 @@ async fn update(args: &UpdateArgs, context: &Context) -> Result<()> {
   context
     .output
     .print_result(&automation, &format!("Updated {name}"), "id", &[])
-}
-
-fn read_automation(path: &Path) -> Result<Value> {
-  let body: Value = serde_json::from_str(&read_text_file(path)?)?;
-  if !body.is_object() {
-    return Err(Error::usage("invalid_input", "The file must hold a JSON object."));
-  }
-
-  Ok(body)
 }
 
 async fn set_status(
