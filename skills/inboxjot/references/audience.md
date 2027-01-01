@@ -35,13 +35,14 @@ Contacts are the people who get marketing email: campaigns and automations. Tran
 
 ### Statuses
 
-| Status         | Meaning                                                       |
-| -------------- | ------------------------------------------------------------- |
-| `subscribed`   | Gets campaigns and automation email.                          |
-| `pending`      | Waits for double opt-in confirmation. Shown as Not Confirmed. |
-| `unsubscribed` | Gets no marketing email.                                      |
+| Status           | Meaning                                                       |
+| ---------------- | ------------------------------------------------------------- |
+| `subscribed`     | Gets campaigns and automation email.                          |
+| `pending`        | Waits for double opt-in confirmation. Shown as Not Confirmed. |
+| `not_subscribed` | Gave no consent, so gets no marketing email.                  |
+| `unsubscribed`   | Opted out, so gets no marketing email.                        |
 
-Bounces and complaints do not change the status. They add the address to the suppression list. `is_suppressed` shows it in the list.
+Bounces and complaints add the address to the suppression list. A complaint and some bounces also unsubscribe the contact. `is_suppressed` shows it in the list.
 
 ### Properties
 
@@ -49,7 +50,7 @@ Define custom properties in the dashboard (Contacts › Properties) before you s
 
 ### CSV Import
 
-Dashboard only. Up to 100 MB. One column must be the email. To subscribe the contacts to a topic, you confirm they gave consent. Without a topic, new contacts are saved as unsubscribed.
+Dashboard or API. Up to 100 MB. One column must be the email. To subscribe the contacts to a topic, you confirm they gave consent. Without a topic, new contacts are saved as `not_subscribed`.
 
 ## Segments
 
@@ -130,12 +131,12 @@ A contact gets a topic when their topic status is `subscribed`, or when they hav
 | `redirect_url`                                           | An `https://` page after sign-up.                                          |
 | `brand_id`                                               | The brand that owns the topic. Defaults to the default brand. Create only. |
 
-- `DELETE /v1/topics/{topic_id}` moves its campaigns to the default topic. The default topic cannot be deleted.
-- **The API cannot subscribe a contact to a topic they unsubscribed from.** Only the contact can, on the preference page.
+- `DELETE /v1/topics/{topic_id}` moves its sent campaigns to the default topic. The default topic cannot be deleted, and neither can a topic that an unsent campaign uses.
+- **The API cannot subscribe a contact to a topic they unsubscribed from.** Only the contact can, on the preference page or through a new confirmation link. It can reverse an unsubscribe that the team made.
 
 ## Brands
 
-A brand is a name readers see on the unsubscribe page and in email footers, with its own logo and topics. Each workspace starts with a default brand. The plan sets how many brands a workspace can have: 1 on Hobby, 3 on Starter and 5 on Pro. A contact who leaves one brand stays subscribed to the others.
+A brand is a name readers see on the unsubscribe page, with its own logo and topics. Each workspace starts with a default brand. The plan sets how many brands a workspace can have: 1 on Hobby, 3 on Starter and 5 on Pro. A contact who leaves one brand stays subscribed to the others.
 
 - `GET /v1/brands` lists brands, oldest first. `POST /v1/brands` and `PATCH /v1/brands/{brand_id}` take `name` (1 to 100 characters).
 - `DELETE /v1/brands/{brand_id}` fails for the default brand and for a brand that still has topics.
@@ -180,8 +181,8 @@ A public topic with the form on accepts `POST /v1/forms/{topic_id}` with `email`
 - `POST /v1/events/batch` takes an array of 1 to 100 events and answers `202` with `{ "data": [{ "contact_id" }, …] }`. A batch is all or nothing: one invalid event refuses the whole batch. The error message names the event, such as "Event 2".
 - Automations with an Event Received trigger for this event start a run.
 - Runs that wait for this event continue.
-- Emails in an automation started by the event can use `{{event.<field>}}` for each top-level event property. The properties of an event that resumes a Wait for Event step are not added.
+- Emails in an automation started by the event can use `{{event.<field>}}`, also for nested properties such as `{{event.order.total}}`, up to 5 levels deep. The properties of an event that resumes a Wait for Event step are not added.
 
 ## MCP Tools
 
-`list_contacts`, `get_contact`, `create_contact`, `update_contact`, `set_contact_topics`, `set_contact_brands`, `delete_contact`, `list_segments`, `list_topics`, `list_contact_properties`, `list_brands`, `get_brand`, `create_brand`, `update_brand`, `delete_brand`. There is no MCP tool for events or for creating segments and topics.
+`list_contacts`, `get_contact`, `create_contact`, `update_contact`, `set_contact_topics`, `set_contact_brands`, `delete_contact`, `list_segments`, `list_topics`, `list_contact_properties`, `list_brands`, `get_brand`, `create_brand`, `update_brand`, `delete_brand`, `create_segment`, `create_topic`, `track_event`.

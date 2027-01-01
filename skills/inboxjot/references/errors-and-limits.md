@@ -24,23 +24,24 @@ Every error has the same JSON body:
 
 ## Error Names
 
-| Status | Name                             | Cause                                                                                                                 | Retry                    |
-| ------ | -------------------------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------ |
-| 400    | `validation_error`               | A field is missing or invalid, the body is not JSON, or an attachment could not be read.                              | No                       |
-| 400    | `invalid_idempotency_key`        | The key is not 1 to 256 printable ASCII characters.                                                                   | No                       |
-| 401    | `unauthorized`                   | The key is missing, revoked or expired.                                                                               | No                       |
-| 403    | `forbidden`                      | The key cannot do this, the from domain is not in the workspace, every recipient is suppressed, or sending is paused. | No                       |
-| 403    | `domain_not_verified`            | The from domain is in the workspace but not verified.                                                                 | No                       |
-| 403    | `limit_exceeded`                 | The plan's emails for this period are used up, or a workspace limit is reached, such as 100 topics.                   | No                       |
-| 404    | `not_found`                      | The object is not in this workspace.                                                                                  | No                       |
-| 409    | `conflict`                       | The object is in the wrong state, or the name is taken.                                                               | No                       |
-| 409    | `contacts_waiting`               | The update removes an automation step where contacts wait. Send `exit_waiting_contacts: true` to let them leave.      | No                       |
-| 409    | `concurrent_idempotent_requests` | A request with this key is still running.                                                                             | Yes, after 1 second      |
-| 412    | `precondition_failed`            | The template or automation changed after the `etag` sent in `If-Match`. Read it again before you retry.               | No                       |
-| 413    | `payload_too_large`              | Over 45 MB for Send Email, 10 MB for Send Batch, 2 MB for other routes.                                               | No                       |
-| 422    | `invalid_idempotent_request`     | The key was used with a different request.                                                                            | No                       |
-| 429    | `rate_limit_exceeded`            | Over 10 requests per second for the key, or over a daily sending limit set for the workspace.                         | Yes, after `Retry-After` |
-| 500    | `unknown_error`                  | A failure on the Inboxjot side.                                                                                       | Yes, with backoff        |
+| Status | Name                             | Cause                                                                                                                                     | Retry                    |
+| ------ | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| 400    | `validation_error`               | A field is missing or invalid, the body is not JSON, or an attachment could not be read.                                                  | No                       |
+| 400    | `invalid_idempotency_key`        | The key is not 1 to 256 printable ASCII characters.                                                                                       | No                       |
+| 401    | `unauthorized`                   | The key is missing, revoked or expired.                                                                                                   | No                       |
+| 403    | `forbidden`                      | The key cannot do this, the from domain is not in the workspace, every recipient is suppressed, or sending is paused.                     | No                       |
+| 403    | `domain_not_verified`            | The from domain is in the workspace but not verified.                                                                                     | No                       |
+| 403    | `limit_exceeded`                 | The plan's emails for this period are used up, or a workspace limit is reached, such as 100 topics.                                       | No                       |
+| 403    | `test_mode`                      | The workspace has no plan, and a recipient is not a member or a test address, or the 100 a day are used up. See [testing.md](testing.md). | No                       |
+| 404    | `not_found`                      | The object is not in this workspace.                                                                                                      | No                       |
+| 409    | `conflict`                       | The object is in the wrong state, or the name is taken.                                                                                   | No                       |
+| 409    | `contacts_waiting`               | The update removes an automation step where contacts wait. Send `exit_waiting_contacts: true` to let them leave.                          | No                       |
+| 409    | `concurrent_idempotent_requests` | A request with this key is still running.                                                                                                 | Yes, after 1 second      |
+| 412    | `precondition_failed`            | The template or automation changed after the `etag` sent in `If-Match`. Read it again before you retry.                                   | No                       |
+| 413    | `payload_too_large`              | Over 45 MB for Send Email, 10 MB for Send Batch, 2 MB for other routes.                                                                   | No                       |
+| 422    | `invalid_idempotent_request`     | The key was used with a different request.                                                                                                | No                       |
+| 429    | `rate_limit_exceeded`            | Over 10 requests per second for the key, over the send rate of the plan, or over a daily sending limit set for the workspace.             | Yes, after `Retry-After` |
+| 500    | `unknown_error`                  | A failure on the Inboxjot side.                                                                                                           | Yes, with backoff        |
 
 ## Retry Loop
 
@@ -53,18 +54,18 @@ Every error has the same JSON body:
 
 Each API key can make 10 requests per second. SMTP shares the counter.
 
-| Header                | Meaning                                 |
-| --------------------- | --------------------------------------- |
-| `RateLimit-Policy`    | The limit and window, such as `10;w=1`. |
-| `RateLimit-Limit`     | Requests allowed in each window.        |
-| `RateLimit-Remaining` | Requests left in this window.           |
-| `RateLimit-Reset`     | Seconds until the window resets.        |
-| `Retry-After`         | Seconds to wait. Only on a `429`.       |
+| Header                | Meaning                                                                           |
+| --------------------- | --------------------------------------------------------------------------------- |
+| `RateLimit-Policy`    | The limit and window, such as `10;w=1`.                                           |
+| `RateLimit-Limit`     | Requests allowed in each window.                                                  |
+| `RateLimit-Remaining` | Requests left in this window.                                                     |
+| `RateLimit-Reset`     | Seconds until the window resets.                                                  |
+| `Retry-After`         | Seconds to wait, sent with `429`, `503` and `409 concurrent_idempotent_requests`. |
 
 ## Sending Limits
 
 - Each recipient counts once. One email to three addresses across `to`, `cc` and `bcc` counts as three. Campaign test sends count too.
-- **Plan:** each plan includes a number of emails per billing period. When the workspace can send no more this period, sends answer `403 limit_exceeded`, and the message says why. Do not retry. The fix is in Billing: turn on extra emails, raise the spend limit or upgrade the plan.
+- **Plan:** each plan includes a number of emails per billing period. When the workspace can send no more this period, sends answer `403 limit_exceeded`, and the message says why. Do not retry. The fix is in Billing: turn on extra emails (they start after the first renewal), raise the spend limit or upgrade the plan.
 - **Daily limit:** a workspace has no daily limit by default. Inboxjot can set one. Over it, sends answer `429 rate_limit_exceeded` with `Retry-After`. The count resets at midnight UTC. Settings › Sending shows the count, and Request Increase asks for more.
 - A batch is accepted only when the whole batch fits.
 
@@ -95,4 +96,4 @@ The dashboard Logs page lists every API request made with an API key: method, pa
 
 - MCP tool calls are logged. Dashboard actions, SMTP sessions and requests with an invalid key are not.
 - Filter by All, Succeeded or Failed, or by API key. Search by endpoint or request id.
-- Logs are kept for 90 days. Export Logs saves a CSV file.
+- Logs are kept for 90 days. Hobby shows 7 days, Starter 30 days, and Pro and Enterprise 90 days. Export Logs saves a CSV file.

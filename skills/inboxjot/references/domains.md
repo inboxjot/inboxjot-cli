@@ -43,8 +43,8 @@ Copy the exact values from the dashboard or the API response. The shapes are:
 ## Verification
 
 - The domain is verified when the DKIM and return path records are found.
-- Inboxjot checks every 10 minutes. `POST /v1/domains/{domain_id}/verify` checks now.
-- A domain not verified within 72 hours is deleted. Add it again when the records are ready.
+- Inboxjot checks every minute at first, then less often, up to an hour apart. `POST /v1/domains/{domain_id}/verify` checks now.
+- After 72 hours, verification fails and another workspace can add the domain. Fix the records and verify again to retry for 72 hours with the same values.
 - Statuses: `not_started`, `pending`, `verified`, `failed`, `temporary_failure`.
 - `pending_record_kinds` on a domain lists the records not found yet.
 

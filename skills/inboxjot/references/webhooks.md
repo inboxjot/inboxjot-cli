@@ -52,6 +52,7 @@ Create Webhook and the secret routes take no `Idempotency-Key`, because a stored
 | `email.complained`           | Marked as spam. `complaint.type` is `abuse`.                                                                                                                                        |
 | `email.rejected`             | The mail server refused to send it. `reason`.                                                                                                                                       |
 | `email.failed`               | It cannot be sent. `reason`.                                                                                                                                                        |
+| `email.suppressed`           | A recipient was skipped and the others got the email. One event per skipped address. `recipient`, and `reason`: `suppression_list` or `blocked_pattern`.                            |
 | `email.unsubscribed`         | The recipient unsubscribed.                                                                                                                                                         |
 | `contact.created`            | A contact was created.                                                                                                                                                              |
 | `contact.updated`            | A contact changed.                                                                                                                                                                  |
@@ -65,7 +66,7 @@ Create Webhook and the secret routes take no `Idempotency-Key`, because a stored
 | `suppression.deleted`        | An address came off the suppression list.                                                                                                                                           |
 | `domain.verified`            | A domain became verified.                                                                                                                                                           |
 | `domain.failed`              | A domain failed verification.                                                                                                                                                       |
-| `email.received`             | An inbox received a message. See [inbound.md](inbound.md).                                                                                                                          |
+| `email.received`             | An inbox received a message. An inbox with a webhook sends it only to that webhook. See [inbound.md](inbound.md).                                                                   |
 | `email.held`                 | A message was held as spam or a virus.                                                                                                                                              |
 
 Email event data: `email_id`, `to`, `from`, `subject`, and `tags` when the email had tags. Contact event data: `contact_id`, `email`, `user_id`, `first_name`, `last_name`, `status`, `language`, `properties`, `brands` (each `{ "brand_id", "status" }`), `created_at`, `updated_at`. Subscription event data (`contact.subscribed`, `contact.unsubscribed`, `contact.topic.*`): `contact_id`, `email`, `user_id`, `brand_id` or `topic_id`, `source`, and and, if an email caused the change, the `email_id` and the `tags` of that email. `source`: `one_click` (the one-click unsubscribe button in the mail app), `preferences` (the unsubscribe link in an email, or the preferences page), `complaint`, `form`, `confirmation`, `dashboard`, `api` (a request with an API key, or a connected app such as the CLI), `mcp` (an AI tool that uses the Inboxjot MCP server), `import` or `automation`. Inboxjot also sends `contact.updated` for these changes, as before. Campaign event data: `campaign_id`, `name`, `topic_id`, `queued_count`, `skipped_count`, `started_at`, `completed_at`. Suppression event data: `suppression_id`, `email`, `reason` (`bounce`, `complaint` or `manual`), `scope` (`all` or `marketing`), `expires_at`, and, if an email caused the suppression, the `email_id` and the `tags` of that email. Domain event data: `domain_id`, `name`, `status`, `region`, `records` (each `kind`, `type`, `name`, `value`, `status`). Inbound event data: `message_id`, `inbox_id`, `thread_id`, `from`, `to`, `cc`, `recipient`, `subject`, `received_at`, `status`, `tags`, `attachments`, `authentication`, `spam`, `virus`. It has no body.
@@ -111,17 +112,17 @@ Requests follow the Standard Webhooks spec.
 4. Accept when one signature in the header matches. Use a constant-time compare.
 5. Refuse a timestamp more than 5 minutes old.
 
-The SDKs do this: `verifyWebhook(body, headers, secret)` in Node.js, `verify_webhook(body, headers, secret)` in Python, `webhooks::verify(&secret, &headers, &body)` in Rust, `webhook.Verify(payload, r.Header, secret)` in Go.
+The SDKs do this: `verifyWebhook({ payload, headers, secret })` in Node.js, `verify_webhook(payload=…, headers=…, secret=…)` in Python, `webhooks::verify(&secret, &headers, &body)` in Rust, `webhook.Verify(payload, r.Header, secret)` in Go.
 
 ```javascript
 import { verifyWebhook } from 'inboxjot';
 
 export async function POST(request) {
-  const event = await verifyWebhook(
-    await request.text(),
-    request.headers,
-    process.env.INBOXJOT_WEBHOOK_SECRET
-  );
+  const event = await verifyWebhook({
+    payload: await request.text(),
+    headers: request.headers,
+    secret: process.env.INBOXJOT_WEBHOOK_SECRET,
+  });
   await queue.add(event.id, event);
   return new Response(null, { status: 204 });
 }
