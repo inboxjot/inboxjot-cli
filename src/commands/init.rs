@@ -130,7 +130,7 @@ pub async fn run(args: &InitArgs, context: &Context) -> Result<()> {
     api_keys::create_key(&api, &name, args.permission, None, KeyExpiry::Never, &[])
       .await?;
 
-  let (content, kept) = merge_env(&existing, &api_keys::get_full_key(&key));
+  let (content, kept) = merge_env(&existing, api_keys::get_token(&key)?);
   std::fs::write(&env_path, content)?;
   let ignored = add_to_gitignore(&dir)?;
   let from = match find_verified_domain(&api).await {

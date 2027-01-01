@@ -64,8 +64,14 @@ jobs:
           path: artifacts
       - run: node .github/scripts/generate-packages.ts "${GITHUB_REF_NAME#v}" artifacts dist
       - name: Publish to npm
+        timeout-minutes: 15
         run: |
           for tarball in $(jq -r '.[]' dist/tarballs.json); do
+            package=$(tar -xOzf "$tarball" package/package.json | jq -r '.name + "@" + .version')
+            if [ -n "$(npm view "$package" version 2>/dev/null)" ]; then
+              echo "$package is already on npm"
+              continue
+            fi
             npm publish "$tarball" --access public
           done
       - name: Update the Homebrew formula

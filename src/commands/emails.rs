@@ -40,7 +40,7 @@ pub enum EmailsCommand {
     about = "Send an email",
     after_help = examples!(
       "inboxjot send --from \"Acme <hi@acme.com>\" --to riti@example.com --subject \"Welcome\" --text \"Thanks for signing up\"",
-      "inboxjot send --from hi@acme.com --to riti@example.com --template tpl_06d2mfk8r5cx3nd8vt1qa --data '{\"name\":\"Riti\"}'",
+      "inboxjot send --from hi@acme.com --to riti@example.com --template welcome-email --data '{\"name\":\"Riti\"}'",
       "inboxjot send --from hi@acme.com --to bounced@inboxjot.dev --subject Test --text Hi --wait",
     ),
   )]
@@ -146,7 +146,7 @@ pub struct SendArgs {
     long,
     value_name = "ID",
     conflicts_with_all = ["html", "html_file", "text", "text_file"],
-    help = "Send a template instead of a body"
+    help = "Send a template, by ID or alias, instead of a body"
   )]
   pub template: Option<String>,
 
@@ -182,7 +182,7 @@ pub struct SendArgs {
     long,
     value_name = "TIME",
     value_parser = parse_schedule,
-    help = "Send later, such as 2026-11-20T09:00:00Z or \"in 10m\""
+    help = "Send later, such as \"in 10m\" or an ISO 8601 time"
   )]
   pub scheduled_at: Option<String>,
 

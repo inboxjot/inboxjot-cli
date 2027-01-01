@@ -15,7 +15,7 @@ use crate::ui::mark::Mark;
 pub struct PullArgs {
   #[arg(
     value_name = "TEMPLATE",
-    help = "Pull only these templates, by name, folder name or ID"
+    help = "Pull only these templates, by name, folder name, alias or ID"
   )]
   pub names: Vec<String>,
 
@@ -77,7 +77,7 @@ pub async fn run(args: &PullArgs, context: &Context) -> Result<()> {
       },
       Some(local)
         if !local.has_local_changes()
-          && local.manifest.base.as_deref() == Some(read(item, "updated_at")) =>
+          && local.manifest.updated_at.as_deref() == Some(read(item, "updated_at")) =>
       {
         Pulled {
           template: local.name.clone(),
@@ -110,6 +110,7 @@ fn select_templates<'a>(
     let id = read(item, "id");
     let title = read(item, "name");
     id == name
+      || item.get("alias").and_then(Value::as_str) == Some(name)
       || title.eq_ignore_ascii_case(name)
       || folder::get_free_name(title, id, &[]) == name
       || folders
@@ -164,7 +165,7 @@ fn pull_template(
   {
     pulled.status = Status::Unchanged;
     if !context.dry_run {
-      folder::write_manifest(&local.path, &server.id, &server.updated_at, &server.draft)?;
+      folder::write_manifest(&local.path, server, &server.draft)?;
     }
     return Ok(pulled);
   }
@@ -174,7 +175,7 @@ fn pull_template(
   }
   if !context.dry_run {
     let path = Path::new(folder::ROOT).join(&name);
-    folder::write(&path, &server.id, &server.updated_at, &server.draft)?;
+    folder::write(&path, server)?;
   }
   Ok(pulled)
 }

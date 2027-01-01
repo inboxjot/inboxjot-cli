@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use crate::api::{Api, Page};
 use crate::cli::ListArgs;
-use crate::commands::topics::find_id_by_name;
+use crate::commands::topics::{find_id_by_alias, find_id_by_name};
 use crate::context::Context;
 use crate::error::{Error, Result};
 use crate::output::{Column, column, format_count};
@@ -23,9 +23,10 @@ const LIST_COLUMNS: [Column; 4] = [
   column("Created", "created_at"),
 ];
 
-const DETAIL_ROWS: [Column; 8] = [
+const DETAIL_ROWS: [Column; 9] = [
   column("Name", "name"),
   column("ID", "id"),
+  column("Alias", "alias"),
   column("Type", "type"),
   column("Description", "description"),
   column("Contacts", "contact_count"),
@@ -61,7 +62,7 @@ pub enum SegmentsCommand {
   #[command(
     about = "Create a segment",
     after_help = examples!(
-      "inboxjot segments create --name \"Beta testers\" --type static",
+      "inboxjot segments create --name \"Beta testers\" --alias beta-testers --type static",
       "inboxjot segments create --name \"Pro plan\" --type dynamic --conditions @pro.json",
     ),
   )]
@@ -116,7 +117,7 @@ pub struct ListSegmentsArgs {
 
 #[derive(Debug, Args)]
 pub struct SegmentArgs {
-  #[arg(value_name = "SEGMENT", help = "Segment name or ID")]
+  #[arg(value_name = "SEGMENT", help = "Segment name, alias or ID")]
   pub segment: String,
 }
 
@@ -132,6 +133,9 @@ pub struct CreateArgs {
   )]
   pub kind: Option<Kind>,
 
+  #[arg(long, help = "Readable name to use in place of the ID, such as beta-testers")]
+  pub alias: Option<String>,
+
   #[arg(long, help = "Segment description")]
   pub description: Option<String>,
 
@@ -145,11 +149,14 @@ pub struct CreateArgs {
 
 #[derive(Debug, Args)]
 pub struct UpdateArgs {
-  #[arg(value_name = "SEGMENT", help = "Segment name or ID")]
+  #[arg(value_name = "SEGMENT", help = "Segment name, alias or ID")]
   pub segment: String,
 
   #[arg(long, help = "New segment name")]
   pub name: Option<String>,
+
+  #[arg(long, help = "Readable name to use in place of the ID, such as beta-testers")]
+  pub alias: Option<String>,
 
   #[arg(long, help = "New segment description")]
   pub description: Option<String>,
@@ -167,7 +174,7 @@ pub struct UpdateArgs {
 
 #[derive(Debug, Args)]
 pub struct ListMembersArgs {
-  #[arg(value_name = "SEGMENT", help = "Segment name or ID")]
+  #[arg(value_name = "SEGMENT", help = "Segment name, alias or ID")]
   pub segment: String,
 
   #[arg(long, help = "Show members whose name or email matches this text")]
@@ -179,7 +186,7 @@ pub struct ListMembersArgs {
 
 #[derive(Debug, Args)]
 pub struct MembersArgs {
-  #[arg(value_name = "SEGMENT", help = "Segment name or ID")]
+  #[arg(value_name = "SEGMENT", help = "Segment name, alias or ID")]
   pub segment: String,
 
   #[arg(
@@ -198,6 +205,7 @@ pub enum Kind {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum ClearField {
+  Alias,
   Description,
 }
 
@@ -266,6 +274,7 @@ async fn create(args: CreateArgs, context: &Context) -> Result<()> {
   let body = CreateSegment {
     name: args.name,
     kind,
+    alias: args.alias,
     description: args.description,
     conditions,
   };
@@ -280,14 +289,13 @@ async fn create(args: CreateArgs, context: &Context) -> Result<()> {
 }
 
 async fn update(args: UpdateArgs, context: &Context) -> Result<()> {
-  let description = if args.clear.contains(&ClearField::Description) {
-    Some(None)
-  } else {
-    args.description.map(Some)
+  let clearable = |value: Option<String>, field: ClearField| {
+    if args.clear.contains(&field) { Some(None) } else { value.map(Some) }
   };
   let body = UpdateSegment {
     name: args.name,
-    description,
+    alias: clearable(args.alias, ClearField::Alias),
+    description: clearable(args.description, ClearField::Description),
     conditions: args.conditions.as_deref().map(read_conditions).transpose()?,
   };
   if body == UpdateSegment::default() {
@@ -372,6 +380,10 @@ pub async fn resolve_segment_id(api: &Api, selector: &str) -> Result<String> {
     return Ok(selector.to_owned());
   }
 
+  if let Some(id) = find_id_by_alias(api, "segments", selector).await? {
+    return Ok(id);
+  }
+
   let query = ListSegments {
     query: Some(selector.to_owned()),
     ..Default::default()
@@ -380,7 +392,7 @@ pub async fn resolve_segment_id(api: &Api, selector: &str) -> Result<String> {
     .list(&["v1", "segments"], &query, &Page { all: true, ..Default::default() })
     .await?;
   find_id_by_name(&page, selector).ok_or_else(|| {
-    Error::failed("not_found", format!("No segment is named {selector}."))
+    Error::failed("not_found", format!("No segment has the name or alias {selector}."))
       .with_next("inboxjot segments list", "List the segments")
   })
 }

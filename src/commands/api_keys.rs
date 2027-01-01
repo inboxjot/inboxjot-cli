@@ -9,20 +9,18 @@ use crate::output::{Column, column};
 use crate::ui::style::{ACTION, DIM, TITLE};
 use crate::ui::text::{Line, Span};
 
-const LIST_COLUMNS: [Column; 7] = [
+const LIST_COLUMNS: [Column; 6] = [
   column("ID", "id"),
   column("Name", "name"),
-  column("Token", "short_token"),
   column("Permission", "permission"),
   column("Domain", "domain_name"),
   column("Last used", "last_used_at"),
   column("Created", "created_at"),
 ];
 
-const DETAIL_ROWS: [Column; 14] = [
+const DETAIL_ROWS: [Column; 13] = [
   column("Name", "name"),
   column("ID", "id"),
-  column("Token", "short_token"),
   column("Permission", "permission"),
   column("Status", "status"),
   column("Domain", "domain_name"),
@@ -240,9 +238,10 @@ pub async fn create_key(
   api.post(&["v1", "api-keys"], &body).await
 }
 
-pub fn get_full_key(key: &Value) -> String {
-  let field = |name: &str| key.get(name).and_then(Value::as_str).unwrap_or_default();
-  format!("{}_{}_{}", field("prefix"), field("short_token"), field("long_token"))
+pub fn get_token(key: &Value) -> Result<&str> {
+  key.get("token").and_then(Value::as_str).ok_or_else(|| {
+    Error::failed("invalid_response", "The API did not return the new key.")
+  })
 }
 
 fn print_secret(
@@ -256,6 +255,7 @@ fn print_secret(
     return context.output.print_json(key);
   }
 
+  let token = get_token(key)?;
   if context.output.is_rich() && context.output.is_stdout_tty() {
     let id = key.get("id").and_then(Value::as_str).unwrap_or_default();
     let access = match key.get("permission").and_then(Value::as_str) {
@@ -269,10 +269,7 @@ fn print_secret(
     };
     context.output.done(headline, &detail);
     anstream::println!();
-    anstream::println!(
-      "{}",
-      Line::from(Span::styled(format!("  {}", get_full_key(key)), TITLE))
-    );
+    anstream::println!("{}", Line::from(Span::styled(format!("  {token}"), TITLE)));
     anstream::println!();
     context
       .output
@@ -300,7 +297,7 @@ fn print_secret(
     return Ok(());
   }
 
-  context.output.print_line(&get_full_key(key));
+  context.output.print_line(token);
   context.output.success(headline);
   context.output.info("Copy the key now. It is shown only once.");
   Ok(())

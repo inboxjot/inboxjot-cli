@@ -3,9 +3,10 @@ use clap::{Args, Parser, Subcommand};
 
 use crate::api::Page;
 use crate::commands::{
-  agent, api, api_keys, auth, automations, brands, campaigns, completion, contacts, docs,
-  domains, emails, events, help, images, inboxes, init, listen, logs, messages, open,
-  segments, stats, suppressions, templates, topics, trigger, webhooks,
+  agent, api, api_keys, auth, automations, blocked_patterns, brands, campaigns,
+  completion, contacts, docs, domains, emails, events, help, images, inboxes, init,
+  listen, logs, messages, open, segments, stats, suppressions, templates, topics,
+  trigger, webhooks,
 };
 use crate::context::Context;
 
@@ -149,7 +150,7 @@ pub enum Command {
     about = "Send an email",
     after_help = examples!(
       "inboxjot send --from \"Acme <hi@acme.com>\" --to riti@example.com --subject \"Welcome\" --text \"Thanks for signing up\"",
-      "inboxjot send --from hi@acme.com --to riti@example.com --template tpl_06d2mfk8r5cx3nd8vt1qa --data '{\"name\":\"Riti\"}'",
+      "inboxjot send --from hi@acme.com --to riti@example.com --template welcome-email --data '{\"name\":\"Riti\"}'",
       "inboxjot send --from hi@acme.com --to bounced@inboxjot.dev --subject Test --text Hi --wait",
     ),
   )]
@@ -180,10 +181,16 @@ pub enum Command {
   Campaigns(campaigns::CampaignsCommand),
   #[command(subcommand, about = "Upload and manage hosted images")]
   Images(images::ImagesCommand),
-  #[command(subcommand, about = "Turn automations on and off")]
+  #[command(subcommand, about = "Manage automations")]
   Automations(automations::AutomationsCommand),
   #[command(subcommand, about = "Manage suppressed email addresses")]
   Suppressions(suppressions::SuppressionsCommand),
+  #[command(
+    subcommand,
+    name = "blocked-patterns",
+    about = "Block recipients by address pattern"
+  )]
+  BlockedPatterns(blocked_patterns::BlockedPatternsCommand),
   #[command(
     about = "Show sending stats for the workspace",
     after_help = examples!(

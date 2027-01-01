@@ -30,7 +30,7 @@ pub struct DocsArgs {
 #[derive(Debug, Subcommand)]
 pub enum DocsCommand {
   #[command(
-    about = "Search the docs and the guides",
+    about = "Search the docs",
     after_help = examples!(
       "inboxjot docs search \"verify webhook signature\"",
       "inboxjot docs search idempotency --limit 10",

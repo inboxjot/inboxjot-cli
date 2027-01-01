@@ -19,9 +19,7 @@ async fn mount_create_key(harness: &Harness) {
     .respond_with(ResponseTemplate::new(200).set_body_json(json!({
       "id": "api_9",
       "name": "shop (inboxjot init)",
-      "prefix": "ibx",
-      "short_token": "ab12cd34",
-      "long_token": "longsecret"
+      "token": "ibx_ab12cd34_longsecret"
     })))
     .mount(&harness.server)
     .await;

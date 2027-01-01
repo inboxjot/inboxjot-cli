@@ -73,7 +73,7 @@ pub enum CampaignsCommand {
     about = "Send a campaign now or at a set time",
     after_help = examples!(
       "inboxjot campaigns send cpg_06d2mfk8r7hm4ps9wb2kd",
-      "inboxjot campaigns send cpg_06d2mfk8r7hm4ps9wb2kd --at 2026-11-20T09:00:00Z",
+      "inboxjot campaigns send cpg_06d2mfk8r7hm4ps9wb2kd --at \"in 2h\"",
     ),
   )]
   Send(SendArgs),
@@ -171,14 +171,14 @@ pub struct ContentArgs {
   )]
   pub html_file: Option<PathBuf>,
 
-  #[arg(long, value_name = "TEMPLATE", help = "Template ID to start from")]
+  #[arg(long, value_name = "TEMPLATE", help = "Template ID or alias to start from")]
   pub template: Option<String>,
 
   #[arg(
     long = "segment",
     value_name = "SEGMENT",
     value_delimiter = ',',
-    help = "Segment ID to send to; repeat it or separate IDs with commas"
+    help = "Segment ID or alias to send to; repeat it or separate them with commas"
   )]
   pub segments: Option<Vec<String>>,
 
@@ -186,11 +186,11 @@ pub struct ContentArgs {
     long = "exclude-segment",
     value_name = "SEGMENT",
     value_delimiter = ',',
-    help = "Segment ID to leave out; repeat it or separate IDs with commas"
+    help = "Segment ID or alias to leave out; repeat it or separate them with commas"
   )]
   pub exclude_segments: Option<Vec<String>>,
 
-  #[arg(long, help = "Topic ID that recipients must be subscribed to")]
+  #[arg(long, help = "Topic ID or alias that recipients must be subscribed to")]
   pub topic: Option<String>,
 }
 
@@ -248,7 +248,7 @@ pub struct SendArgs {
     long,
     value_name = "TIME",
     value_parser = parse_schedule,
-    help = "Send at this time, such as 2026-11-20T09:00:00Z or \"in 2h\""
+    help = "Send at this time, such as \"in 2h\" or an ISO 8601 time"
   )]
   pub at: Option<String>,
 }
@@ -354,7 +354,7 @@ async fn update(args: UpdateArgs, context: &Context) -> Result<()> {
 async fn send_test(args: TestArgs, context: &Context) -> Result<()> {
   let api = context.api().await?.loading("Sending a test email…");
   let headline = format!("Sent a test to {}", args.to.join(", "));
-  let body = SendTestCampaign { to: args.to };
+  let body = SendTestCampaign { to: args.to, ..Default::default() };
   let queued = api.post(&["v1", "campaigns", &args.campaign, "test"], &body).await?;
 
   if context.output.is_json() {
@@ -381,7 +381,7 @@ async fn send(args: SendArgs, context: &Context) -> Result<()> {
     Some(at) => format!("Scheduled {name} for {at}"),
     None => format!("Sending {name}"),
   };
-  let body = SendCampaign { scheduled_at: args.at };
+  let body = SendCampaign { scheduled_at: args.at, ..Default::default() };
   let sent = api.post(&["v1", "campaigns", &args.campaign, "send"], &body).await?;
   context
     .output
@@ -520,11 +520,11 @@ fn to_campaign_input(
     subject: content.subject,
     preheader: content.preheader,
     html: content.html_file.as_deref().map(read_text_file).transpose()?,
-    content: None,
     template_id: content.template.map(Some),
     include_segment_ids: content.segments,
     exclude_segment_ids: content.exclude_segments,
     topic_id: content.topic,
+    ..Default::default()
   })
 }
 

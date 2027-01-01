@@ -21,7 +21,7 @@ pub struct ExportArgs {
   #[arg(
     long,
     value_name = "SEGMENT",
-    help = "Export only the contacts in this segment, by name or ID"
+    help = "Export only the contacts in this segment, by name, alias or ID"
   )]
   pub segment: Option<String>,
 

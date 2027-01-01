@@ -21,7 +21,9 @@ pub fn parse_schedule(text: &str) -> Result<String, String> {
 
   let offset = text.strip_prefix("in ").unwrap_or(text);
   let duration = parse_duration(offset).map_err(|_| {
-    format!("\"{text}\" is not a time. Use an ISO 8601 time such as 2026-11-20T09:00:00Z, or \"in 10m\"")
+    format!(
+      "\"{text}\" is not a time. Use a value such as \"in 10m\", or an ISO 8601 time"
+    )
   })?;
   let signed = SignedDuration::try_from(duration).map_err(|error| error.to_string())?;
   let timestamp = Timestamp::now()

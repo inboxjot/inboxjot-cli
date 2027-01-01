@@ -17,7 +17,7 @@ For deliverability, DNS, consent and unsubscribe rules, use the `sending-standar
 | **API** (`https://api.inboxjot.com`) | App code sends email, reads received mail, or manages contacts, segments, brands, topics, templates, campaigns, domains, inboxes or webhooks. Needed for templates, idempotency keys, batch and scheduling. |
 | **SMTP** (`smtp.inboxjot.com`)       | The app or tool can only speak SMTP. No templates and no idempotency keys.                                                                                                                                  |
 | **MCP** (`https://mcp.inboxjot.com`) | An AI agent works for a person: sends a one-off email, looks up a delivery, drafts or edits a campaign or template.                                                                                         |
-| **Dashboard**                        | Automations, sending a campaign by hand, settings, the postal address.                                                                                                                                      |
+| **Dashboard**                        | Sending a campaign by hand, settings, the postal address.                                                                                                                                                   |
 
 ## Quick Send
 
@@ -43,7 +43,7 @@ SDKs exist for Node.js (`npm install inboxjot`), Rust (`cargo add inboxjot`), Go
 
 The `inboxjot` CLI (alias `ij`) prints compact JSON when an AI agent runs it.
 
-- `inboxjot docs search <question>` finds a guide. `inboxjot docs read <path>` prints the page as Markdown.
+- `inboxjot docs search <question>` finds a docs page. `inboxjot docs read <path>` prints the page as Markdown.
 - `inboxjot help search <task>` finds a command.
 - `inboxjot templates pull` writes custom HTML templates to `inboxjot/templates/`. `inboxjot templates push` saves local edits as drafts and refuses a template that changed in Inboxjot since the pull.
 - `--dry-run` shows a change without making it. `--fields id,name` keeps only those fields.

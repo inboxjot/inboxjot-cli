@@ -52,6 +52,9 @@ The person picks Full Access, Read Only, or a custom set of areas. Each area has
 | `preview_campaign`         | `campaigns:read`    | Subject, preview text, HTML and plain text as sent.                                                                              |
 | `send_test_campaign`       | `campaigns:write`   | Sends to up to 5 addresses with `[Test]` before the subject.                                                                     |
 | `list_campaign_versions`   | `campaigns:read`    | Saved states of a campaign, newest first.                                                                                        |
+| `get_campaign_version`     | `campaigns:read`    | Sender, subject, preview text, HTML and plain text of one version.                                                               |
+| `save_campaign_version`    | `campaigns:write`   | Saves the current state of a draft or scheduled campaign as a named version. Not needed before an edit.                          |
+| `name_campaign_version`    | `campaigns:write`   | Names or renames a version, or removes its name. A named version does not expire.                                                |
 | `restore_campaign_version` | `campaigns:write`   | Puts a saved version back into a draft or scheduled campaign.                                                                    |
 | `list_templates`           | `templates:read`    | Without HTML.                                                                                                                    |
 | `get_template`             | `templates:read`    | Name, sender, subject, preview and content.                                                                                      |
@@ -59,6 +62,9 @@ The person picks Full Access, Read Only, or a custom set of areas. Each area has
 | `update_template`          | `templates:write`   | Changes the draft of a template. Sends keep the published version until `publish_template` runs.                                 |
 | `publish_template`         | `templates:write`   | Makes the draft the version that API and automation sends use. Publish after the user confirms.                                  |
 | `list_template_versions`   | `templates:read`    | Saved states of a template, newest first.                                                                                        |
+| `get_template_version`     | `templates:read`    | Sender, subject, preview text, HTML and plain text of one version.                                                               |
+| `save_template_version`    | `templates:write`   | Saves the current draft of a template as a named version. Not needed before an edit.                                             |
+| `name_template_version`    | `templates:write`   | Names or renames a version, or removes its name. A named version does not expire.                                                |
 | `restore_template_version` | `templates:write`   | Puts a saved version back into the draft of a template.                                                                          |
 | `preview_template`         | `templates:read`    | Subject, preview text, HTML and plain text as sent.                                                                              |
 | `list_images`              | `templates:read`    | Images in the media library, newest first, with the URL for an `img` tag.                                                        |
@@ -67,6 +73,10 @@ The person picks Full Access, Read Only, or a custom set of areas. Each area has
 | `list_domains`             | `domains:read`      | Status and the DNS records still to verify.                                                                                      |
 | `get_domain`               | `domains:read`      | Records, tracking settings, last 30 days of sends and bounces.                                                                   |
 | `list_automations`         | `automations:read`  | Trigger and status.                                                                                                              |
+| `get_automation`           | `automations:read`  | One automation: status, trigger, steps, problems and `etag`.                                                                     |
+| `create_automation`        | `automations:write` | Creates a draft with its trigger, steps and exit rules.                                                                          |
+| `update_automation`        | `automations:write` | Changes the fields you send. `steps` replaces every step, so read first and pass the `etag`.                                     |
+| `delete_automation`        | `automations:write` | Deletes an automation and its runs. Turn it off first. Confirm with the user first.                                              |
 | `set_automation_status`    | `automations:write` | Turns an automation on or off. Turning on fails when the trigger or a step is incomplete.                                        |
 | `list_webhooks`            | `webhooks:read`     | URL, status and events. Never the signing secret.                                                                                |
 | `list_inboxes`             | `inbound:read`      | Inboxes with address, destination, status and 30-day counts.                                                                     |
@@ -89,8 +99,6 @@ The person picks Full Access, Read Only, or a custom set of areas. Each area has
 | `delete_message_note`      | `inbound:write`     | Deletes a note. Its author or an admin can. Confirm with the user first.                                                         |
 | `release_message`          | `inbound:write`     | Delivers a message held as spam or a virus. Confirm with the user first.                                                         |
 | `reply_to_message`         | `inbound:write`     | Replies in the thread from a verified domain. Confirm with the user first.                                                       |
-
-There is no MCP tool to send or schedule a campaign, build or edit an automation, track an event, or create a domain or webhook. Use the dashboard or the API.
 
 ## Rules for Agents
 

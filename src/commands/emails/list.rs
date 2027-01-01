@@ -109,7 +109,7 @@ pub struct RescheduleArgs {
     long,
     value_name = "TIME",
     value_parser = parse_schedule,
-    help = "New send time, such as 2026-11-20T09:00:00Z or \"in 10m\""
+    help = "New send time, such as \"in 10m\" or an ISO 8601 time"
   )]
   pub at: String,
 }

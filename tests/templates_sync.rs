@@ -4,12 +4,16 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
-use wiremock::matchers::{body_json, method, path};
+use wiremock::matchers::{body_json, header, method, path};
 use wiremock::{Mock, ResponseTemplate};
 
 use support::{Harness, parse_json};
 
 const BASE: &str = "2026-12-01T10:00:00.000Z";
+
+fn etag(updated_at: &str) -> String {
+  format!("\"{updated_at}\"")
+}
 
 fn template(id: &str, name: &str, editor: &str, updated_at: &str) -> Value {
   json!({
@@ -24,7 +28,8 @@ fn template(id: &str, name: &str, editor: &str, updated_at: &str) -> Value {
     "text": "Hi",
     "text_mode": "generated",
     "has_unpublished_changes": true,
-    "updated_at": updated_at
+    "updated_at": updated_at,
+    "etag": etag(updated_at)
   })
 }
 
@@ -102,7 +107,8 @@ async fn pulls_html_templates_and_skips_block_templates() {
   let manifest = read_manifest(dir.path(), "welcome-email");
   assert_eq!(manifest["id"], "tpl_1");
   assert_eq!(manifest["subject"], "Welcome to Acme");
-  assert_eq!(manifest["base"], BASE);
+  assert_eq!(manifest["etag"], etag(BASE));
+  assert_eq!(manifest["updated_at"], BASE);
   let folder = dir.path().join("inboxjot/templates/welcome-email");
   assert_eq!(std::fs::read_to_string(folder.join("content.html")).unwrap(), "<p>Hi</p>");
   assert!(!folder.join("content.txt").exists());
@@ -207,7 +213,7 @@ async fn plans_a_push_and_exits_two_on_a_conflict() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn pushes_changes_with_the_base_and_creates_new_folders() {
+async fn pushes_changes_with_if_match_and_creates_new_folders() {
   let harness = Harness::start().await;
   let dir = TempDir::new().unwrap();
   mount_templates(&harness, &[template("tpl_1", "Welcome", "html", BASE)]).await;
@@ -226,7 +232,8 @@ async fn pushes_changes_with_the_base_and_creates_new_folders() {
   let saved_at = "2026-12-11T08:00:00.000Z";
   Mock::given(method("PATCH"))
     .and(path("/v1/templates/tpl_1"))
-    .and(body_json(json!({ "html": "<p>New</p>", "base_updated_at": BASE })))
+    .and(header("if-match", etag(BASE).as_str()))
+    .and(body_json(json!({ "html": "<p>New</p>" })))
     .respond_with(
       ResponseTemplate::new(200)
         .set_body_json(template("tpl_1", "Welcome", "html", saved_at)),
@@ -279,7 +286,7 @@ async fn pushes_changes_with_the_base_and_creates_new_folders() {
       "next": [{ "command": "inboxjot templates push --publish", "description": "Make the drafts live" }]
     })
   );
-  assert_eq!(read_manifest(dir.path(), "welcome")["base"], saved_at);
+  assert_eq!(read_manifest(dir.path(), "welcome")["etag"], etag(saved_at));
   assert_eq!(read_manifest(dir.path(), "trial-ending")["id"], "tpl_9");
   assert_eq!(read_manifest(dir.path(), "trial-ending")["from"], "Acme <hello@acme.com>");
 }
@@ -297,9 +304,9 @@ async fn reports_a_conflict_the_server_finds() {
   .unwrap();
   Mock::given(method("PATCH"))
     .and(path("/v1/templates/tpl_1"))
-    .respond_with(ResponseTemplate::new(409).set_body_json(json!({
-      "name": "edit_conflict",
-      "message": "The template changed after base_updated_at."
+    .respond_with(ResponseTemplate::new(412).set_body_json(json!({
+      "name": "precondition_failed",
+      "message": "The template changed after the version in If-Match."
     })))
     .mount(&harness.server)
     .await;
@@ -316,5 +323,5 @@ async fn reports_a_conflict_the_server_finds() {
     parse_json(&output.stdout)["templates"],
     json!([{ "template": "welcome", "id": "tpl_1", "status": "conflict", "published": false }])
   );
-  assert_eq!(read_manifest(dir.path(), "welcome")["base"], BASE);
+  assert_eq!(read_manifest(dir.path(), "welcome")["etag"], etag(BASE));
 }
