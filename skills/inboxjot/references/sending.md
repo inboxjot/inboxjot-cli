@@ -30,6 +30,83 @@ Attachment fields:
 | `content_type` | Optional MIME type. Inboxjot picks one from the file name.                |
 | `content_id`   | For an inline image. Reference it in the HTML as `cid:<content_id>`.      |
 
+## Send with an SDK
+
+Each client reads `INBOXJOT_API_KEY`. Bodies use the field names above, except in Go.
+
+Node.js:
+
+```ts
+import { Inboxjot } from 'inboxjot';
+
+const inboxjot = new Inboxjot();
+
+const { id } = await inboxjot.emails.send(
+  {
+    from: 'Acme <hello@send.acme.dev>',
+    to: 'riti@example.com',
+    subject: 'Your receipt from Acme',
+    html: '<p>Thanks for your order.</p>',
+    text: 'Thanks for your order.',
+  },
+  { idempotencyKey: 'order-1042-receipt' }
+);
+```
+
+Python:
+
+```python
+from inboxjot import Inboxjot
+
+inboxjot = Inboxjot()
+
+email = inboxjot.emails.send(
+    {
+        "from": "Acme <hello@send.acme.dev>",
+        "to": "riti@example.com",
+        "subject": "Your receipt from Acme",
+        "html": "<p>Thanks for your order.</p>",
+        "text": "Thanks for your order.",
+    },
+    idempotency_key="order-1042-receipt",
+)
+```
+
+Go:
+
+```go
+client := inboxjot.NewClient("")
+
+email, err := client.Emails.Send(ctx, inboxjot.SendEmailParams{
+	From:    "Acme <hello@send.acme.dev>",
+	To:      []string{"riti@example.com"},
+	Subject: "Your receipt from Acme",
+	HTML:    "<p>Thanks for your order.</p>",
+	Text:    "Thanks for your order.",
+}, inboxjot.WithIdempotencyKey("order-1042-receipt"))
+```
+
+Rust:
+
+```rust
+use inboxjot::{Inboxjot, SendEmail};
+
+let client = Inboxjot::from_env()?;
+
+let email = client
+    .emails()
+    .idempotency_key("order-1042-receipt")
+    .send(&SendEmail {
+        from: Some("Acme <hello@send.acme.dev>".into()),
+        to: vec!["riti@example.com".into()],
+        subject: Some("Your receipt from Acme".into()),
+        html: Some("<p>Thanks for your order.</p>".into()),
+        text: Some("Thanks for your order.".into()),
+        ..Default::default()
+    })
+    .await?;
+```
+
 ## Send a Batch
 
 `POST /v1/emails/batch` takes an array of 1 to 100 email objects, up to 10 MB in total. The answer is `202` with `{ "data": [{ "id" }, …] }` in the order you sent.
@@ -64,15 +141,15 @@ A template holds content you send many times. Create it in the dashboard, with `
 
 ### Variables
 
-| Syntax                            | Result                                                        |
-| --------------------------------- | ------------------------------------------------------------- |
-| `{{first_name}}`                  | The value, or empty when missing.                             |
-| `{{first_name fallback="there"}}` | The value, or `there` when missing.                           |
-| `{{unsubscribe_url}}`             | The preference page link. Campaign and automation email only. |
-| `{{mailing_address}}`             | Your postal address. Campaign and automation email only.      |
-| `{{event.order_id}}`              | A top-level field of the event that started an automation.    |
+| Syntax                            | Result                                                                                                          |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `{{first_name}}`                  | The value, or empty when missing.                                                                               |
+| `{{first_name fallback="there"}}` | The value, or `there` when missing.                                                                             |
+| `{{unsubscribe_url}}`             | The page to leave this topic. `{{preferences_url}}` is the preference page. Campaign and automation email only. |
+| `{{mailing_address}}`             | Your postal address. Campaign and automation email only.                                                        |
+| `{{event.order_id}}`              | A field of the event that started an automation. Nested fields work, such as `{{event.order.total}}`.           |
 
-Contact properties use their key as the variable name. For an API send, pass every value in `template.variables`. The `email-design` skill covers the variable syntax. In the dashboard editor, set the fallback on the variable.
+In campaigns and automations, custom contact properties need the prefix `property.`, such as `{{property.plan}}`. For an API send, pass every value in `template.variables`. The `email-design` skill covers the variable syntax. In the dashboard editor, set the fallback on the variable.
 
 Create template body: `name` (required, 1 to 200), `from`, `reply_to`, `subject` (up to 998), `preheader` (up to 500), and `html` or `starter_id`. Starters: `welcome`, `verify-email`, `password-reset`, `receipt`, `newsletter`, `product-launch`, `event-invite`, `re-engagement`. `html` wins over `starter_id`. Inboxjot turns the HTML into editor content, so the template stays editable.
 
@@ -107,4 +184,4 @@ Every list uses cursors. Read `next_cursor` and send it as `after`. Send `prev_c
 
 Ids carry a type prefix, such as `eml_` (email), `con_` (contact), `tpl_` (template) and `att_` (attachment). Ids sort by creation time.
 
-A template, topic or segment can also have an `alias`, a readable name such as `welcome-email`. Pass it wherever the API takes the id, for example `"template": { "id": "welcome-email" }`. The public form and preference routes take only ids.
+A template, topic or segment can also have an `alias`, a readable name such as `welcome-email`. Pass it wherever the API takes the id, for example `"template": { "id": "welcome-email" }`. Automations and the public form and preference routes take only ids.

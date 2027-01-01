@@ -2,7 +2,7 @@
 
 Docs: https://inboxjot.com/docs/campaigns, https://inboxjot.com/docs/automations, https://inboxjot.com/docs/api-reference/create-campaign, https://inboxjot.com/docs/api-reference/send-campaign
 
-Campaigns send one email to segments. Automations send a series of emails to each contact who meets a trigger. Both are marketing email: they go only to subscribed contacts, they carry an unsubscribe link and one-click `List-Unsubscribe` headers, and domain warmup applies.
+Campaigns send one email to segments. Automations send a series of emails to each contact who meets a trigger. Both are marketing email: they go only to subscribed contacts, and they carry an unsubscribe link and one-click `List-Unsubscribe` headers.
 
 ## Before the First Send
 
@@ -28,17 +28,17 @@ Campaigns send one email to segments. Automations send a series of emails to eac
 
 Create and update fields:
 
-| Field                                        | Rules                                                                           |
-| -------------------------------------------- | ------------------------------------------------------------------------------- |
-| `name`                                       | 1 to 200 characters.                                                            |
-| `from`                                       | Up to 320 characters. Must be on a verified domain before you send.             |
-| `reply_to`                                   | `null` clears.                                                                  |
-| `subject`                                    | Up to 998 characters.                                                           |
-| `preheader`                                  | Up to 500 characters.                                                           |
-| `html`                                       | Inboxjot turns it into editor content. `html` wins over `content`.              |
-| `template_id`                                | Start from a template. `null` unlinks.                                          |
-| `include_segment_ids`, `exclude_segment_ids` | Up to 50 each.                                                                  |
-| `topic_id`                                   | Only contacts subscribed to it get the campaign. Defaults to the default topic. |
+| Field                                        | Rules                                                                                                            |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `name`                                       | 1 to 200 characters.                                                                                             |
+| `from`                                       | Up to 320 characters. Must be on a verified domain before you send.                                              |
+| `reply_to`                                   | `null` clears.                                                                                                   |
+| `subject`                                    | Up to 998 characters.                                                                                            |
+| `preheader`                                  | Up to 500 characters.                                                                                            |
+| `html`                                       | Inboxjot turns it into editor content, or sends it as written with `editor: "html"`. `html` wins over `content`. |
+| `template_id`                                | Start from a template. `null` unlinks.                                                                           |
+| `include_segment_ids`, `exclude_segment_ids` | Up to 50 each.                                                                                                   |
+| `topic_id`                                   | Only contacts subscribed to it get the campaign. Defaults to the default topic.                                  |
 
 ### Who Gets It
 

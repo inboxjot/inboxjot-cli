@@ -12,7 +12,7 @@ use crate::error::{Error, Result};
 
 const SHARED_SKILL_DIR: &str = ".agents/skills/inboxjot";
 
-pub const SKILL_FILES: [(&str, &str); 11] = [
+pub const SKILL_FILES: [(&str, &str); 13] = [
   ("SKILL.md", include_str!("../../../skills/inboxjot/SKILL.md")),
   (
     "references/api-keys.md",
@@ -26,6 +26,7 @@ pub const SKILL_FILES: [(&str, &str); 11] = [
     "references/campaigns-and-automations.md",
     include_str!("../../../skills/inboxjot/references/campaigns-and-automations.md"),
   ),
+  ("references/cli.md", include_str!("../../../skills/inboxjot/references/cli.md")),
   (
     "references/domains.md",
     include_str!("../../../skills/inboxjot/references/domains.md"),
@@ -44,6 +45,10 @@ pub const SKILL_FILES: [(&str, &str); 11] = [
     include_str!("../../../skills/inboxjot/references/sending.md"),
   ),
   ("references/smtp.md", include_str!("../../../skills/inboxjot/references/smtp.md")),
+  (
+    "references/testing.md",
+    include_str!("../../../skills/inboxjot/references/testing.md"),
+  ),
   (
     "references/webhooks.md",
     include_str!("../../../skills/inboxjot/references/webhooks.md"),

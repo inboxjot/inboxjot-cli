@@ -10,14 +10,16 @@ Authorization: Bearer ibx_…
 
 - Keys start with `ibx_`. Inboxjot stores only a hash of the secret part.
 - The key is shown once, when it is created. Store it as `INBOXJOT_API_KEY`.
-- Workspace admins create keys in the dashboard under API Keys. An agent cannot create one.
+- Workspace admins create keys in the dashboard under Developers › API Keys. An agent can create one over MCP or the API only with that access, and only when the user asks.
 
 ## Permissions
 
-| Permission     | Can call                                                                                                                  |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Sending access | `POST /v1/emails`, `POST /v1/emails/batch` and SMTP. Every other route answers `403` with "This key can only send email". |
-| Full access    | Every API route, unless the key is limited to one domain.                                                                 |
+| Permission      | Can call                                                                                                                                                         |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sending access  | `POST /v1/emails`, `POST /v1/emails/batch` and SMTP. Every other route answers `403` with "This key can only send email".                                        |
+| Tracking access | `POST /v1/events` and `POST /v1/events/batch`, limited to allowed events. Made for the browser. Other routes answer `403` with "This key can only track events". |
+| Custom access   | Routes that match the scopes of the key, such as `contacts:read`. Write includes read.                                                                           |
+| Full access     | Every API route, unless the key is limited to one domain.                                                                                                        |
 
 Use Sending access for app code that only sends. Use Full access for code that reads email status, manages contacts, or sets up domains and webhooks.
 
