@@ -73,7 +73,7 @@ pub enum CampaignsCommand {
     about = "Send a campaign now or at a set time",
     after_help = examples!(
       "inboxjot campaigns send cpg_06d2mfk8r7hm4ps9wb2kd",
-      "inboxjot campaigns send cpg_06d2mfk8r7hm4ps9wb2kd --at 2026-11-20T09:00:00Z",
+      "inboxjot campaigns send cpg_06d2mfk8r7hm4ps9wb2kd --at \"in 2h\"",
     ),
   )]
   Send(SendArgs),
@@ -248,7 +248,7 @@ pub struct SendArgs {
     long,
     value_name = "TIME",
     value_parser = parse_schedule,
-    help = "Send at this time, such as 2026-11-20T09:00:00Z or \"in 2h\""
+    help = "Send at this time, such as \"in 2h\" or an ISO 8601 time"
   )]
   pub at: Option<String>,
 }

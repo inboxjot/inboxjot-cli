@@ -182,7 +182,7 @@ pub struct SendArgs {
     long,
     value_name = "TIME",
     value_parser = parse_schedule,
-    help = "Send later, such as 2026-11-20T09:00:00Z or \"in 10m\""
+    help = "Send later, such as \"in 10m\" or an ISO 8601 time"
   )]
   pub scheduled_at: Option<String>,
 
